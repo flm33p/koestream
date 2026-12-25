@@ -26,6 +26,7 @@ android/app/release/
 windows/flutter/ephemeral/
 linux/flutter/ephemeral/
 native/virtual_cam/build/
+native/virtual_cam/filter/build/
 *.dll
 *.so
 *.lib

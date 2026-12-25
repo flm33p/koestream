@@ -1,0 +1,36 @@
+[package]
+name = "koestream-media"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "RTP packetizers, ISO 13818-1 MPEG-TS mux/demux, MIT pure-Rust Opus/PCM audio, SIMD YUV color conversion, preview ring-buffer, and native OS media pipelines for KoeStream."
+
+[lints]
+workspace = true
+
+[dependencies]
+opus-pure.workspace = true
+yuvutils-rs.workspace = true
+thiserror.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+libloading.workspace = true
+libc.workspace = true
+
+[target.'cfg(target_os = "android")'.dependencies]
+jni.workspace = true
+
+[target.'cfg(target_os = "windows")'.build-dependencies]
+cc.workspace = true
+
+[dev-dependencies]
+criterion.workspace = true
+tempfile.workspace = true
+
+[[bench]]
+name = "media_bench"
+harness = false

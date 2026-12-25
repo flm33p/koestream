@@ -1,11 +1,11 @@
 [workspace]
 resolver = "2"
-members = ["crates/koestream-crypto"]
+members = ["crates/koestream-crypto", "crates/koestream-media"]
 
 [workspace.package]
 version = "0.1.0"
 edition = "2021"
-rust-version = "1.85"
+rust-version = "1.88"
 license = "MIT"
 authors = ["KoeStream Contributors"]
 
@@ -36,3 +36,9 @@ thiserror = "2"
 chrono = { version = "0.4", features = ["serde"] }
 criterion = { version = "0.5", features = ["html_reports"] }
 tempfile = "3"
+opus-pure = "0.2.7"
+yuvutils-rs = "0.8.3"
+cc = "1.2"
+libloading = "0.8"
+libc = "0.2"
+jni = "0.21"

@@ -7,6 +7,7 @@
 #include <string.h>
 #include <stdlib.h>
 #include <stdio.h>
+#include <mutex>
 
 #if defined(_WIN32)
 #define KOESTREAM_EXPORT extern "C" __declspec(dllexport)
@@ -102,7 +103,6 @@ struct VcamSharedState {
     uint8_t* p_shared_mem;
     queue_header* p_header;
     HANDLE h_thread;
-    CRITICAL_SECTION cs;
 #endif
 
     uint8_t* standby_nv12;
@@ -120,10 +120,11 @@ struct VcamSharedState {
     int input_rgba_capacity;
 };
 
+static std::mutex g_vcam_mutex;
 static VcamSharedState g_vcam = {
     1920, 1080, 30, VCAM_BACKEND_UNITY_CAPTURE, false, false, 0, 0,
 #if defined(_WIN32)
-    NULL, NULL, NULL, NULL, {},
+    NULL, NULL, NULL, NULL,
 #endif
     NULL, NULL, 0,
     NULL, NULL, 0, 0, 1920, 1080,
@@ -161,9 +162,9 @@ static void ensure_unity_capture_registered() {
     if (last_slash) *last_slash = L'\0';
 
     const WCHAR* candidates[] = {
-        L"%s\\tools\\vcam\\UnityCaptureFilter64.dll",
-        L"%s\\data\\flutter_assets\\tools\\vcam\\UnityCaptureFilter64.dll",
-        L"%s\\..\\..\\..\\..\\tools\\vcam\\UnityCaptureFilter64.dll",
+        L"%s\\koestream_vcam_filter.dll",
+        L"%s\\tools\\vcam\\koestream_vcam_filter.dll",
+        L"%s\\..\\..\\..\\..\\native\\virtual_cam\\filter\\build\\Release\\koestream_vcam_filter.dll",
         L"tools\\vcam\\UnityCaptureFilter64.dll"
     };
 
@@ -618,7 +619,7 @@ static DWORD WINAPI vcam_keepalive_worker(LPVOID lpParam) {
         Sleep(40);
         if (!ctx->active) break;
 
-        EnterCriticalSection(&ctx->cs);
+        std::lock_guard<std::mutex> lock(g_vcam_mutex);
         uint64_t now_ms = get_current_time_ms();
 
         // If no frame pushed in the last 250ms, keep the virtual camera alive
@@ -646,7 +647,6 @@ static DWORD WINAPI vcam_keepalive_worker(LPVOID lpParam) {
                 }
             }
         }
-        LeaveCriticalSection(&ctx->cs);
     }
     timeEndPeriod(1);
     return 0;
@@ -711,7 +711,6 @@ KOESTREAM_EXPORT int koestream_vcam_open(int width, int height, int fps, int bac
     g_vcam.fps = target_fps;
     g_vcam.backend_type = backend_type;
 
-    InitializeCriticalSection(&g_vcam.cs);
 
     g_vcam.rgba_frame_size = (size_t)(g_vcam.width * g_vcam.height * 4);
     g_vcam.nv12_frame_size = (size_t)(g_vcam.width * g_vcam.height * 3 / 2);
@@ -795,8 +794,7 @@ KOESTREAM_EXPORT int koestream_vcam_open(int width, int height, int fps, int bac
     }
 
     if (g_vcam.h_map_file == NULL) {
-        DeleteCriticalSection(&g_vcam.cs);
-        return -1;
+            return -1;
     }
 
     g_vcam.p_shared_mem = (uint8_t*)MapViewOfFile(
@@ -810,8 +808,7 @@ KOESTREAM_EXPORT int koestream_vcam_open(int width, int height, int fps, int bac
     if (g_vcam.p_shared_mem == NULL) {
         CloseHandle(g_vcam.h_map_file);
         g_vcam.h_map_file = NULL;
-        DeleteCriticalSection(&g_vcam.cs);
-        return -2;
+            return -2;
     }
 
     g_vcam.p_header = (queue_header*)g_vcam.p_shared_mem;
@@ -855,7 +852,7 @@ KOESTREAM_EXPORT int koestream_vcam_push_frame_channels(
     }
 
     uint64_t now_ms = get_current_time_ms();
-    EnterCriticalSection(&g_vcam.cs);
+    std::lock_guard<std::mutex> lock(g_vcam_mutex);
     g_vcam.new_frame_available = true;
     g_vcam.last_frame_time_ms = now_ms;
     g_vcam.last_queue_write_ms = now_ms;
@@ -885,19 +882,16 @@ KOESTREAM_EXPORT int koestream_vcam_push_frame_channels(
                     g_vcam.latest_w = src_w;
                     g_vcam.latest_h = src_h;
                     res = unity_capture_push_frame(g_vcam.latest_rgba, src_w, src_h, 4, false);
-                    LeaveCriticalSection(&g_vcam.cs);
-                    return res;
+                                    return res;
                 }
             }
         }
         res = unity_capture_push_frame(pixel_data, src_w, src_h, channels, true);
-        LeaveCriticalSection(&g_vcam.cs);
-        return res;
+            return res;
     }
 
     if (g_vcam.p_header == NULL || g_vcam.p_shared_mem == NULL || g_vcam.latest_nv12 == NULL) {
-        LeaveCriticalSection(&g_vcam.cs);
-        return -1;
+            return -1;
     }
 
     convert_rgb_to_nv12(
@@ -907,7 +901,6 @@ KOESTREAM_EXPORT int koestream_vcam_push_frame_channels(
 
     write_nv12_to_obs_queue(&g_vcam, g_vcam.latest_nv12);
 
-    LeaveCriticalSection(&g_vcam.cs);
     return 0;
 #else
     return 0;
@@ -929,7 +922,7 @@ KOESTREAM_EXPORT void koestream_vcam_close() {
         g_vcam.h_thread = NULL;
     }
 
-    EnterCriticalSection(&g_vcam.cs);
+    std::lock_guard<std::mutex> lock(g_vcam_mutex);
 
     if (g_vcam.backend_type == VCAM_BACKEND_UNITY_CAPTURE) {
         if (g_vcam.standby_rgba != NULL) {
@@ -973,7 +966,5 @@ KOESTREAM_EXPORT void koestream_vcam_close() {
         g_vcam.input_rgba_buf = NULL;
         g_vcam.input_rgba_capacity = 0;
     }
-    LeaveCriticalSection(&g_vcam.cs);
-    DeleteCriticalSection(&g_vcam.cs);
 #endif
 }

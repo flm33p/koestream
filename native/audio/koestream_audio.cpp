@@ -7,6 +7,7 @@
 #include <string.h>
 #include <stdio.h>
 #include <math.h>
+#include <mutex>
 
 #if defined(_WIN32)
 #define KOESTREAM_EXPORT extern "C" __declspec(dllexport)
@@ -30,8 +31,7 @@ KOESTREAM_EXPORT void koestream_audio_close_output();
 #if defined(_WIN32)
 
 struct WasapiAudioContext {
-    bool initialized_cs;
-    CRITICAL_SECTION cs;
+    bool com_initialized;
     IMMDevice* p_device;
     IAudioClient* p_audio_client;
     IAudioRenderClient* p_render_client;
@@ -42,16 +42,10 @@ struct WasapiAudioContext {
     char current_device_id[256];
 };
 
+static std::mutex g_audio_mutex;
 static WasapiAudioContext g_audio = {
-    false, {}, NULL, NULL, NULL, 0, 48000, 1, false, { 0 }
+    false, NULL, NULL, NULL, 0, 48000, 1, false, { 0 }
 };
-
-static void ensure_audio_cs() {
-    if (!g_audio.initialized_cs) {
-        InitializeCriticalSection(&g_audio.cs);
-        g_audio.initialized_cs = true;
-    }
-}
 
 static void wide_to_utf8(const WCHAR* wstr, char* out, int max_out) {
     if (!wstr || max_out <= 0) {
@@ -154,7 +148,14 @@ static void close_output_unlocked() {
         g_audio.p_device->Release();
         g_audio.p_device = NULL;
     }
+    g_audio.buffer_frame_count = 0;
+    g_audio.active_sample_rate = 48000;
+    g_audio.active_channels = 1;
     g_audio.current_device_id[0] = '\0';
+    if (g_audio.com_initialized) {
+        CoUninitialize();
+        g_audio.com_initialized = false;
+    }
 }
 
 #endif
@@ -255,8 +256,7 @@ KOESTREAM_EXPORT int koestream_audio_list_outputs(char* out_json, int max_len) {
 
 KOESTREAM_EXPORT int koestream_audio_open_output(const char* device_id, int sample_rate, int channels) {
 #if defined(_WIN32)
-    ensure_audio_cs();
-    EnterCriticalSection(&g_audio.cs);
+    std::lock_guard<std::mutex> lock(g_audio_mutex);
 
     int targetRate = sample_rate > 0 ? sample_rate : 48000;
     int targetChannels = (channels == 2) ? 2 : 1;
@@ -266,14 +266,13 @@ KOESTREAM_EXPORT int koestream_audio_open_output(const char* device_id, int samp
         strcmp(g_audio.current_device_id, reqId) == 0 &&
         g_audio.active_sample_rate == targetRate &&
         g_audio.active_channels == targetChannels) {
-        LeaveCriticalSection(&g_audio.cs);
         return 0;
     }
 
     close_output_unlocked();
 
     HRESULT hrCo = CoInitializeEx(NULL, COINIT_MULTITHREADED);
-    (void)hrCo;
+    g_audio.com_initialized = SUCCEEDED(hrCo);
 
     IMMDeviceEnumerator* pEnum = NULL;
     HRESULT hr = CoCreateInstance(
@@ -284,7 +283,7 @@ KOESTREAM_EXPORT int koestream_audio_open_output(const char* device_id, int samp
         (void**)&pEnum
     );
     if (FAILED(hr) || !pEnum) {
-        LeaveCriticalSection(&g_audio.cs);
+        if (g_audio.com_initialized) { CoUninitialize(); g_audio.com_initialized = false; }
         return -1;
     }
 
@@ -373,7 +372,7 @@ KOESTREAM_EXPORT int koestream_audio_open_output(const char* device_id, int samp
     pEnum->Release();
 
     if (!pSelected) {
-        LeaveCriticalSection(&g_audio.cs);
+        if (g_audio.com_initialized) { CoUninitialize(); g_audio.com_initialized = false; }
         return allowDefaultFallback ? -2 : -6;
     }
 
@@ -381,7 +380,7 @@ KOESTREAM_EXPORT int koestream_audio_open_output(const char* device_id, int samp
     hr = pSelected->Activate(__uuidof(IAudioClient), CLSCTX_ALL, NULL, (void**)&pClient);
     if (FAILED(hr) || !pClient) {
         pSelected->Release();
-        LeaveCriticalSection(&g_audio.cs);
+        if (g_audio.com_initialized) { CoUninitialize(); g_audio.com_initialized = false; }
         return -3;
     }
 
@@ -410,7 +409,7 @@ KOESTREAM_EXPORT int koestream_audio_open_output(const char* device_id, int samp
     if (FAILED(hr)) {
         pClient->Release();
         pSelected->Release();
-        LeaveCriticalSection(&g_audio.cs);
+        if (g_audio.com_initialized) { CoUninitialize(); g_audio.com_initialized = false; }
         return -4;
     }
 
@@ -422,7 +421,7 @@ KOESTREAM_EXPORT int koestream_audio_open_output(const char* device_id, int samp
     if (FAILED(hr) || !pRender) {
         pClient->Release();
         pSelected->Release();
-        LeaveCriticalSection(&g_audio.cs);
+        if (g_audio.com_initialized) { CoUninitialize(); g_audio.com_initialized = false; }
         return -5;
     }
 
@@ -437,7 +436,6 @@ KOESTREAM_EXPORT int koestream_audio_open_output(const char* device_id, int samp
     g_audio.active = true;
     strncpy_s(g_audio.current_device_id, sizeof(g_audio.current_device_id), reqId, _TRUNCATE);
 
-    LeaveCriticalSection(&g_audio.cs);
     return 0;
 #else
     return 0;
@@ -462,8 +460,7 @@ KOESTREAM_EXPORT double koestream_audio_push_pcm(
     if (vuLevel > 1.0) vuLevel = 1.0;
 
 #if defined(_WIN32)
-    if (!g_audio.initialized_cs) return vuLevel;
-    EnterCriticalSection(&g_audio.cs);
+    std::lock_guard<std::mutex> lock(g_audio_mutex);
 
     if (g_audio.active &&
         g_audio.p_audio_client &&
@@ -498,16 +495,13 @@ KOESTREAM_EXPORT double koestream_audio_push_pcm(
         }
     }
 
-    LeaveCriticalSection(&g_audio.cs);
 #endif
     return vuLevel;
 }
 
 KOESTREAM_EXPORT void koestream_audio_close_output() {
 #if defined(_WIN32)
-    if (!g_audio.initialized_cs) return;
-    EnterCriticalSection(&g_audio.cs);
+    std::lock_guard<std::mutex> lock(g_audio_mutex);
     close_output_unlocked();
-    LeaveCriticalSection(&g_audio.cs);
 #endif
 }

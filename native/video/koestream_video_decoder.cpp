@@ -7,6 +7,10 @@
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
+#include <mutex>
+#if defined(_M_X64) || defined(__SSE2__)
+#include <emmintrin.h>
+#endif
 
 #if defined(_WIN32)
 #define KOESTREAM_EXPORT extern "C" __declspec(dllexport)
@@ -59,8 +63,6 @@ static const GUID KOESTREAM_MFVideoFormat_AV1 = {
 };
 
 struct WmfDecoderState {
-    bool initialized_cs;
-    CRITICAL_SECTION cs;
     bool mf_started;
     bool active;
     int codec_id; // 0 = H264, 1 = H265/HEVC, 2 = AV1
@@ -83,15 +85,13 @@ struct WmfDecoderState {
     bool has_decoded_frame;
 };
 
+static std::mutex g_vdec_mutex;
 static WmfDecoderState g_vdec = {
-    false, {}, false, false, 0, 1920, 1080, 1920, 1080, 30, 0, 0, NULL, NULL, 0, NULL, 0, NULL, 0, NULL, 0, false
+    false, false, 0, 1920, 1080, 1920, 1080, 30, 0, 0, NULL, NULL, 0, NULL, 0, NULL, 0, NULL, 0, false
 };
 
-static void ensure_vdec_cs() {
-    if (!g_vdec.initialized_cs) {
-        InitializeCriticalSection(&g_vdec.cs);
-        g_vdec.initialized_cs = true;
-    }
+static inline uint8_t clamp_u8(int v) {
+    return (uint8_t)(v < 0 ? 0 : (v > 255 ? 255 : v));
 }
 
 static void nv12_to_rgba32(
@@ -109,12 +109,65 @@ static void nv12_to_rgba32(
     // UV plane starts after the full allocated buffer_height rows of Y!
     const uint8_t* uv_plane = nv12 + (stride * buffer_height);
 
+#if defined(_M_X64) || defined(__SSE2__)
+    const __m128i y_offset = _mm_set1_epi16(16);
+    const __m128i uv_offset = _mm_set1_epi16(128);
+    const __m128i zero = _mm_setzero_si128();
+    const __m128i c_y = _mm_set1_epi16(75);
+    const __m128i c_vr = _mm_set1_epi16(102);
+    const __m128i c_ug = _mm_set1_epi16(-25);
+    const __m128i c_vg = _mm_set1_epi16(-52);
+    const __m128i c_ub = _mm_set1_epi16(129);
+    const __m128i bias6 = _mm_set1_epi16(32);
+    const __m128i alpha_ff = _mm_set1_epi8(-1);
+#endif
+
     for (int y = 0; y < visible_height; y++) {
         const uint8_t* y_row = y_plane + (y * stride);
         const uint8_t* uv_row = uv_plane + ((y / 2) * stride);
         uint8_t* dst_row = dst_rgba + (y * visible_width * 4);
+        int x = 0;
 
-        for (int x = 0; x < visible_width; x++) {
+#if defined(_M_X64) || defined(__SSE2__)
+        // Process 8 pixels per SSE2 iteration (aligned or unaligned)
+        for (; x + 8 <= visible_width; x += 8) {
+            // Load 8 Y bytes and widen to i16
+            __m128i y_bytes = _mm_loadl_epi64((const __m128i*)(y_row + x));
+            __m128i y16 = _mm_sub_epi16(_mm_unpacklo_epi8(y_bytes, zero), y_offset);
+            y16 = _mm_max_epi16(y16, zero);
+
+            // Load 4 UV pairs (8 bytes: U0,V0,U1,V1,U2,V2,U3,V3) and duplicate each for 2 pixels
+            __m128i uv_bytes = _mm_loadl_epi64((const __m128i*)(uv_row + x));
+            __m128i uv_u16 = _mm_unpacklo_epi8(uv_bytes, zero); // [U0,V0,U1,V1,U2,V2,U3,V3]
+            __m128i u_lo = _mm_shufflelo_epi16(uv_u16, _MM_SHUFFLE(2, 2, 0, 0));
+            __m128i u16 = _mm_sub_epi16(_mm_shufflehi_epi16(u_lo, _MM_SHUFFLE(2, 2, 0, 0)), uv_offset);
+            __m128i v_lo = _mm_shufflelo_epi16(uv_u16, _MM_SHUFFLE(3, 3, 1, 1));
+            __m128i v16 = _mm_sub_epi16(_mm_shufflehi_epi16(v_lo, _MM_SHUFFLE(3, 3, 1, 1)), uv_offset);
+
+            // 1/4-scaled coefficients (>> 6 instead of >> 8) so every intermediate fits in signed i16 safely:
+            // R = (75*Y + 102*V + 32) >> 6, G = (75*Y - 25*U - 52*V + 32) >> 6, B = (75*Y + 129*U + 32) >> 6
+            __m128i y_term = _mm_mullo_epi16(y16, c_y);
+            __m128i r16 = _mm_srai_epi16(_mm_add_epi16(_mm_add_epi16(y_term, _mm_mullo_epi16(v16, c_vr)), bias6), 6);
+            __m128i g16 = _mm_srai_epi16(_mm_add_epi16(_mm_add_epi16(y_term, _mm_add_epi16(_mm_mullo_epi16(u16, c_ug), _mm_mullo_epi16(v16, c_vg))), bias6), 6);
+            __m128i b16 = _mm_srai_epi16(_mm_add_epi16(_mm_add_epi16(y_term, _mm_mullo_epi16(u16, c_ub)), bias6), 6);
+
+            // Pack and saturate to [0..255]
+            __m128i r8 = _mm_packus_epi16(r16, zero);
+            __m128i g8 = _mm_packus_epi16(g16, zero);
+            __m128i b8 = _mm_packus_epi16(b16, zero);
+
+            // Interleave R, G, B, A=255 into 8 RGBA pixels (32 bytes)
+            __m128i rg = _mm_unpacklo_epi8(r8, g8);
+            __m128i ba = _mm_unpacklo_epi8(b8, alpha_ff);
+            __m128i rgba0 = _mm_unpacklo_epi16(rg, ba);
+            __m128i rgba1 = _mm_unpackhi_epi16(rg, ba);
+
+            _mm_storeu_si128((__m128i*)(dst_row + x * 4), rgba0);
+            _mm_storeu_si128((__m128i*)(dst_row + x * 4 + 16), rgba1);
+        }
+#endif
+
+        for (; x < visible_width; x++) {
             int Y = (int)y_row[x] - 16;
             int U = (int)uv_row[x & ~1] - 128;
             int V = (int)uv_row[(x & ~1) + 1] - 128;
@@ -125,9 +178,9 @@ static void nv12_to_rgba32(
             int g = (c - 100 * U - 208 * V + 128) >> 8;
             int b = (c + 516 * U + 128) >> 8;
 
-            dst_row[x * 4 + 0] = (uint8_t)(r < 0 ? 0 : (r > 255 ? 255 : r));
-            dst_row[x * 4 + 1] = (uint8_t)(g < 0 ? 0 : (g > 255 ? 255 : g));
-            dst_row[x * 4 + 2] = (uint8_t)(b < 0 ? 0 : (b > 255 ? 255 : b));
+            dst_row[x * 4 + 0] = clamp_u8(r);
+            dst_row[x * 4 + 1] = clamp_u8(g);
+            dst_row[x * 4 + 2] = clamp_u8(b);
             dst_row[x * 4 + 3] = 255;
         }
     }
@@ -196,8 +249,7 @@ static void close_vdec_unlocked() {
 
 KOESTREAM_EXPORT int koestream_vdec_init(int codec_id, int width, int height, int fps) {
 #if defined(_WIN32)
-    ensure_vdec_cs();
-    EnterCriticalSection(&g_vdec.cs);
+    std::lock_guard<std::mutex> lock(g_vdec_mutex);
 
     int targetW = width > 0 ? width : 1280;
     int targetH = height > 0 ? height : 720;
@@ -208,8 +260,7 @@ KOESTREAM_EXPORT int koestream_vdec_init(int codec_id, int width, int height, in
         g_vdec.codec_id == codec_id &&
         g_vdec.width == targetW &&
         g_vdec.height == targetH) {
-        LeaveCriticalSection(&g_vdec.cs);
-        return 0;
+            return 0;
     }
 
     close_vdec_unlocked();
@@ -261,8 +312,7 @@ KOESTREAM_EXPORT int koestream_vdec_init(int codec_id, int width, int height, in
     }
 
     if (FAILED(hr) || count == 0 || !ppActivate) {
-        LeaveCriticalSection(&g_vdec.cs);
-        return -1;
+            return -1;
     }
 
     IMFTransform* pDecoder = NULL;
@@ -273,8 +323,7 @@ KOESTREAM_EXPORT int koestream_vdec_init(int codec_id, int width, int height, in
     CoTaskMemFree(ppActivate);
 
     if (FAILED(hr) || !pDecoder) {
-        LeaveCriticalSection(&g_vdec.cs);
-        return -2;
+            return -2;
     }
 
     // Enable zero-buffering low-latency decoding mode on the MFT
@@ -311,7 +360,6 @@ KOESTREAM_EXPORT int koestream_vdec_init(int codec_id, int width, int height, in
     g_vdec.fps = targetFps;
     g_vdec.active = true;
 
-    LeaveCriticalSection(&g_vdec.cs);
     return 0;
 #else
     return 0;
@@ -320,8 +368,7 @@ KOESTREAM_EXPORT int koestream_vdec_init(int codec_id, int width, int height, in
 
 KOESTREAM_EXPORT int koestream_vdec_is_codec_supported(int codec_id) {
 #if defined(_WIN32)
-    ensure_vdec_cs();
-    EnterCriticalSection(&g_vdec.cs);
+    std::lock_guard<std::mutex> lock(g_vdec_mutex);
 
     HRESULT hrCo = CoInitializeEx(NULL, COINIT_MULTITHREADED);
     (void)hrCo;
@@ -360,7 +407,6 @@ KOESTREAM_EXPORT int koestream_vdec_is_codec_supported(int codec_id) {
         CoTaskMemFree(ppActivate);
     }
 
-    LeaveCriticalSection(&g_vdec.cs);
     return supported;
 #else
     return codec_id == 0 ? 1 : 0;
@@ -369,19 +415,15 @@ KOESTREAM_EXPORT int koestream_vdec_is_codec_supported(int codec_id) {
 
 KOESTREAM_EXPORT void koestream_vdec_set_rotation(int quarter_turns) {
 #if defined(_WIN32)
-    ensure_vdec_cs();
-    EnterCriticalSection(&g_vdec.cs);
+    std::lock_guard<std::mutex> lock(g_vdec_mutex);
     g_vdec.rotation_quarter_turns = (quarter_turns % 4 + 4) % 4;
-    LeaveCriticalSection(&g_vdec.cs);
 #endif
 }
 
 KOESTREAM_EXPORT void koestream_vdec_set_mirror(int mirror_horizontal) {
 #if defined(_WIN32)
-    ensure_vdec_cs();
-    EnterCriticalSection(&g_vdec.cs);
+    std::lock_guard<std::mutex> lock(g_vdec_mutex);
     g_vdec.mirror_horizontal = mirror_horizontal ? 1 : 0;
-    LeaveCriticalSection(&g_vdec.cs);
 #endif
 }
 
@@ -393,12 +435,10 @@ KOESTREAM_EXPORT int koestream_vdec_decode_nalu(
 ) {
     if (!nalu_bytes || nalu_len <= 0) return -1;
 #if defined(_WIN32)
-    if (!g_vdec.initialized_cs) return -1;
-    EnterCriticalSection(&g_vdec.cs);
+    std::lock_guard<std::mutex> lock(g_vdec_mutex);
 
     if (!g_vdec.active || !g_vdec.p_decoder) {
-        LeaveCriticalSection(&g_vdec.cs);
-        return -2;
+            return -2;
     }
 
     // Ensure Annex-B 0x00000001 start code prefix is present for H.264 (0) and HEVC (1).
@@ -639,7 +679,6 @@ KOESTREAM_EXPORT int koestream_vdec_decode_nalu(
         if (pAllocatedSample) pAllocatedSample->Release();
     }
 
-    LeaveCriticalSection(&g_vdec.cs);
     return decodedCount;
 #else
     return 0;
@@ -649,8 +688,7 @@ KOESTREAM_EXPORT int koestream_vdec_decode_nalu(
 KOESTREAM_EXPORT uint8_t* koestream_vdec_get_input_buffer(int byte_size) {
 #if defined(_WIN32)
     if (byte_size <= 0) return NULL;
-    ensure_vdec_cs();
-    EnterCriticalSection(&g_vdec.cs);
+    std::lock_guard<std::mutex> lock(g_vdec_mutex);
     if (g_vdec.input_nalu_buf == NULL || g_vdec.input_nalu_capacity < (size_t)byte_size) {
         if (g_vdec.input_nalu_buf != NULL) {
             free(g_vdec.input_nalu_buf);
@@ -659,7 +697,6 @@ KOESTREAM_EXPORT uint8_t* koestream_vdec_get_input_buffer(int byte_size) {
         g_vdec.input_nalu_capacity = g_vdec.input_nalu_buf != NULL ? (size_t)byte_size : 0;
     }
     uint8_t* ptr = g_vdec.input_nalu_buf;
-    LeaveCriticalSection(&g_vdec.cs);
     return ptr;
 #else
     return NULL;
@@ -672,11 +709,9 @@ KOESTREAM_EXPORT const uint8_t* koestream_vdec_get_rgba_frame_ptr() {
 
 KOESTREAM_EXPORT int koestream_vdec_get_width() {
 #if defined(_WIN32)
-    if (!g_vdec.initialized_cs) return g_vdec.width;
-    EnterCriticalSection(&g_vdec.cs);
+    std::lock_guard<std::mutex> lock(g_vdec_mutex);
     int w = (g_vdec.rotation_quarter_turns == 1 || g_vdec.rotation_quarter_turns == 3)
         ? g_vdec.height : g_vdec.width;
-    LeaveCriticalSection(&g_vdec.cs);
     return w;
 #else
     return 1280;
@@ -685,11 +720,9 @@ KOESTREAM_EXPORT int koestream_vdec_get_width() {
 
 KOESTREAM_EXPORT int koestream_vdec_get_height() {
 #if defined(_WIN32)
-    if (!g_vdec.initialized_cs) return g_vdec.height;
-    EnterCriticalSection(&g_vdec.cs);
+    std::lock_guard<std::mutex> lock(g_vdec_mutex);
     int h = (g_vdec.rotation_quarter_turns == 1 || g_vdec.rotation_quarter_turns == 3)
         ? g_vdec.width : g_vdec.height;
-    LeaveCriticalSection(&g_vdec.cs);
     return h;
 #else
     return 720;
@@ -698,10 +731,10 @@ KOESTREAM_EXPORT int koestream_vdec_get_height() {
 
 KOESTREAM_EXPORT const uint8_t* koestream_vdec_get_rgba_frame(int* out_width, int* out_height) {
 #if defined(_WIN32)
-    if (!g_vdec.initialized_cs || !g_vdec.has_decoded_frame || !g_vdec.rgba_buf) {
+    if (!g_vdec.has_decoded_frame || !g_vdec.rgba_buf) {
         return NULL;
     }
-    EnterCriticalSection(&g_vdec.cs);
+    std::lock_guard<std::mutex> lock(g_vdec_mutex);
 
     const uint8_t* ret = g_vdec.rgba_buf;
     int w = g_vdec.width;
@@ -718,7 +751,6 @@ KOESTREAM_EXPORT const uint8_t* koestream_vdec_get_rgba_frame(int* out_width, in
     if (out_width) *out_width = w;
     if (out_height) *out_height = h;
 
-    LeaveCriticalSection(&g_vdec.cs);
     return ret;
 #else
     return NULL;
@@ -727,8 +759,7 @@ KOESTREAM_EXPORT const uint8_t* koestream_vdec_get_rgba_frame(int* out_width, in
 
 KOESTREAM_EXPORT void koestream_vdec_close() {
 #if defined(_WIN32)
-    if (!g_vdec.initialized_cs) return;
-    EnterCriticalSection(&g_vdec.cs);
+    std::lock_guard<std::mutex> lock(g_vdec_mutex);
     close_vdec_unlocked();
     if (g_vdec.rgba_buf) {
         free(g_vdec.rgba_buf);
@@ -750,6 +781,5 @@ KOESTREAM_EXPORT void koestream_vdec_close() {
         g_vdec.input_nalu_buf = NULL;
         g_vdec.input_nalu_capacity = 0;
     }
-    LeaveCriticalSection(&g_vdec.cs);
 #endif
 }

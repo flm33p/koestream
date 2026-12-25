@@ -51,6 +51,9 @@ class NativeMediaEngine(
     private val isVideoRunning = AtomicBoolean(false)
     private var videoDrainThread: Thread? = null
     private var cachedCodecConfig: ByteArray? = null
+    private var videoDirectBuffer: ByteBuffer? = null
+    private var activeGopSeconds: Int = 1
+    private var activeAudioFrameMs: Int = 20
 
     private var audioRecord: AudioRecord? = null
     private var noiseSuppressor: NoiseSuppressor? = null
@@ -107,6 +110,8 @@ class NativeMediaEngine(
         val bitrateBps = (args["videoBitrateBps"] as? Number)?.toInt() ?: 4_000_000
         val cameraLens = args["cameraLens"] as? String ?: "back_main"
         val torchEnabled = args["torchEnabled"] as? Boolean ?: false
+        activeGopSeconds = ((args["gopSeconds"] as? Number)?.toInt() ?: 1).coerceIn(1, 5)
+        activeAudioFrameMs = if ((args["audioFrameMs"] as? Number)?.toInt() == 10) 10 else 20
 
         if (!audioOnly) {
             startHardwareVideoPipeline(
@@ -408,7 +413,7 @@ class NativeMediaEngine(
             )
             setInteger(MediaFormat.KEY_BIT_RATE, bitrateBps)
             setInteger(MediaFormat.KEY_FRAME_RATE, fps)
-            setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 2)
+            setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, activeGopSeconds)
             setInteger(
                 MediaFormat.KEY_BITRATE_MODE,
                 MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR
@@ -529,17 +534,45 @@ class NativeMediaEngine(
                             chunk
                         }
 
-                        emitEvent(
-                            mapOf(
-                                "type" to "video_nalu",
-                                "codec" to codecId,
-                                "isKeyframe" to isKey,
-                                "timestampUs" to bufferInfo.presentationTimeUs,
-                                "width" to width,
-                                "height" to height,
-                                "bytes" to payloadBytes
+                        if (NativeMediaBridge.isNativeLoaded) {
+                            val existing = videoDirectBuffer
+                            val direct = if (existing == null || existing.capacity() < payloadBytes.size) {
+                                ByteBuffer.allocateDirect(payloadBytes.size.coerceAtLeast(65536)).also {
+                                    videoDirectBuffer = it
+                                }
+                            } else {
+                                existing
+                            }
+                            direct.clear()
+                            direct.put(payloadBytes)
+                            direct.flip()
+                            val numericCodecId = when (codecId) {
+                                "h265", "hevc" -> 1
+                                "av1" -> 2
+                                else -> 0
+                            }
+                            NativeMediaBridge.nativePushVideoNalu(
+                                direct,
+                                payloadBytes.size,
+                                bufferInfo.presentationTimeUs,
+                                isKey,
+                                numericCodecId,
+                                width,
+                                height
                             )
-                        )
+                        } else {
+                            emitEvent(
+                                mapOf(
+                                    "type" to "video_nalu",
+                                    "codec" to codecId,
+                                    "isKeyframe" to isKey,
+                                    "timestampUs" to bufferInfo.presentationTimeUs,
+                                    "width" to width,
+                                    "height" to height,
+                                    "bytes" to payloadBytes
+                                )
+                            )
+                        }
                     }
                     codec.releaseOutputBuffer(outIndex, false)
                 }
@@ -607,24 +640,39 @@ class NativeMediaEngine(
             return
         }
 
-        // 20 ms frame at 48 kHz mono 16-bit = 960 samples = 1920 bytes
-        val frameByteSize = 1920
+        // 10 ms (480 samples = 960 B) or 20 ms (960 samples = 1920 B) at 48 kHz mono 16-bit
+        val frameByteSize = if (activeAudioFrameMs == 10) 960 else 1920
+        val audioDirectBuffer = ByteBuffer.allocateDirect(frameByteSize)
         audioThread = Thread({
             val buf = ByteArray(frameByteSize)
             while (isAudioRunning.get()) {
                 try {
                     val read = recorder.read(buf, 0, frameByteSize)
                     if (read > 0) {
-                        val copy = buf.copyOf(read)
-                        emitEvent(
-                            mapOf(
-                                "type" to "audio_pcm",
-                                "sampleRate" to sampleRate,
-                                "channels" to 1,
-                                "timestampUs" to (System.nanoTime() / 1000L),
-                                "bytes" to copy
+                        val ptsUs = System.nanoTime() / 1000L
+                        if (NativeMediaBridge.isNativeLoaded) {
+                            audioDirectBuffer.clear()
+                            audioDirectBuffer.put(buf, 0, read)
+                            audioDirectBuffer.flip()
+                            NativeMediaBridge.nativePushAudioPcm(
+                                audioDirectBuffer,
+                                read,
+                                ptsUs,
+                                sampleRate,
+                                1
                             )
-                        )
+                        } else {
+                            val copy = buf.copyOf(read)
+                            emitEvent(
+                                mapOf(
+                                    "type" to "audio_pcm",
+                                    "sampleRate" to sampleRate,
+                                    "channels" to 1,
+                                    "timestampUs" to ptsUs,
+                                    "bytes" to copy
+                                )
+                            )
+                        }
                     }
                 } catch (_: Exception) {
                     break

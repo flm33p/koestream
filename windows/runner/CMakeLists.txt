@@ -39,5 +39,14 @@ target_link_libraries(${BINARY_NAME} PRIVATE flutter flutter_wrapper_app)
 target_link_libraries(${BINARY_NAME} PRIVATE "dwmapi.lib" "advapi32.lib" "shell32.lib" "winmm.lib" "ole32.lib" "mfplat.lib" "mfuuid.lib")
 target_include_directories(${BINARY_NAME} PRIVATE "${CMAKE_SOURCE_DIR}")
 
+# Build the source-compiled DirectShow Virtual Camera filter DLL alongside the app
+add_subdirectory("../../native/virtual_cam/filter" "${CMAKE_CURRENT_BINARY_DIR}/vcam_filter")
+add_custom_command(TARGET ${BINARY_NAME} POST_BUILD
+  COMMAND ${CMAKE_COMMAND} -E copy_if_different
+    "$<TARGET_FILE:koestream_vcam_filter>"
+    "$<TARGET_FILE_DIR:${BINARY_NAME}>"
+  COMMENT "Copying koestream_vcam_filter.dll next to ${BINARY_NAME}"
+)
+
 # Run the Flutter tool portions of the build. This must not be removed.
 add_dependencies(${BINARY_NAME} flutter_assemble)
