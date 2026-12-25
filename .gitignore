@@ -68,3 +68,7 @@ docs/assets/
 docs/diagrams/
 docs/slides/
 docs/wiki/
+
+# Rust / Cargo
+rust/target/
+**/*.rs.bk
