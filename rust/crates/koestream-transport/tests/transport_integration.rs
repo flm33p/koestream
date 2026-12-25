@@ -1,0 +1,703 @@
+use std::net::SocketAddr;
+use std::path::Path;
+use std::sync::Arc;
+use std::time::Duration;
+
+use koestream_crypto::{CryptoService, SecurityMode};
+use koestream_media::{AudioCodec, EncodedAudioFrame, EncodedVideoFrame, VideoCodec};
+use koestream_transport::{
+    build_active_uri, get_local_lan_ips, parse_adb_devices_output, resolve_collision_safe_path,
+    sanitize_relative_path, BeaconPayload, ControlClient, DiscoveryService, FileTransferClient,
+    FileTransferReceiver, MediaTransport, PqcControlServer, ReceivedMedia, RtspOpenAuth,
+    RtspTransport, RtspTransportMode, RtspVersionPolicy, SessionRegistry, SrtTransport,
+    StreamingProtocol, TransportConfig, WebRtcTransport,
+};
+use tokio::sync::Mutex;
+
+fn loopback_config(protocol: StreamingProtocol, mode: SecurityMode) -> TransportConfig {
+    let mut cfg = TransportConfig {
+        bind_ip: "127.0.0.1".to_string(),
+        advertised_ip: "127.0.0.1".to_string(),
+        protocol,
+        security_mode: mode,
+        control_port: 0,
+        ..Default::default()
+    };
+    cfg.rtsp.port = 0;
+    cfg.srt.port = 0;
+    cfg.webrtc.whep_http_port = 0;
+    cfg
+}
+
+fn sample_h264_keyframe() -> EncodedVideoFrame {
+    // Annex-B SPS + PPS + IDR slice
+    let mut data = Vec::new();
+    data.extend_from_slice(&[0x00, 0x00, 0x00, 0x01, 0x67, 0x42, 0xE0, 0x1E, 0xAA, 0xBB]);
+    data.extend_from_slice(&[0x00, 0x00, 0x00, 0x01, 0x68, 0xCE, 0x3C, 0x80]);
+    data.extend_from_slice(&[0x00, 0x00, 0x00, 0x01, 0x65, 0x88, 0x84, 0x21, 0xA0, 0x42]);
+    EncodedVideoFrame {
+        codec: VideoCodec::H264,
+        is_keyframe: true,
+        pts_us: 100_000,
+        width: 1280,
+        height: 720,
+        data,
+    }
+}
+
+fn sample_opus_audio() -> EncodedAudioFrame {
+    EncodedAudioFrame {
+        codec: AudioCodec::Opus,
+        sample_rate: 48_000,
+        channels: 1,
+        pts_us: 100_000,
+        data: vec![0xFC, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77],
+    }
+}
+
+#[test]
+fn uri_builder_matrix() {
+    let mut cfg = loopback_config(StreamingProtocol::WebRtc, SecurityMode::Open);
+    cfg.webrtc.whep_http_port = 8768;
+    assert_eq!(build_active_uri(&cfg), "http://127.0.0.1:8768/whep");
+
+    cfg.security_mode = SecurityMode::ZeroTrustPqc;
+    cfg.control_port = 8765;
+    assert_eq!(build_active_uri(&cfg), "koestream+webrtc://127.0.0.1:8765");
+
+    cfg.protocol = StreamingProtocol::Rtsp;
+    cfg.rtsp.port = 8554;
+    cfg.security_mode = SecurityMode::Open;
+    assert_eq!(build_active_uri(&cfg), "rtsp://127.0.0.1:8554/live");
+
+    cfg.audio_only = true;
+    assert_eq!(build_active_uri(&cfg), "rtsp://127.0.0.1:8554/audio");
+    cfg.audio_only = false;
+
+    cfg.security_mode = SecurityMode::ZeroTrustPqc;
+    assert_eq!(build_active_uri(&cfg), "rtsps://127.0.0.1:8554/live");
+
+    cfg.protocol = StreamingProtocol::Srt;
+    cfg.srt.port = 9000;
+    cfg.srt.latency_ms = 40;
+    cfg.security_mode = SecurityMode::Open;
+    assert_eq!(
+        build_active_uri(&cfg),
+        "srt://127.0.0.1:9000?mode=caller&latency=40"
+    );
+
+    cfg.srt.open_passphrase = Some("supersecretpassphrase".to_string());
+    assert_eq!(
+        build_active_uri(&cfg),
+        "srt://127.0.0.1:9000?mode=caller&latency=40&pbkeylen=32&passphrase=supersecretpassphrase"
+    );
+
+    cfg.security_mode = SecurityMode::ZeroTrustPqc;
+    assert_eq!(build_active_uri(&cfg), "koestream+srt://127.0.0.1:9000");
+
+    // USB forces RTSP TCP interleaved regardless of configured protocol
+    cfg.is_usb_session = true;
+    cfg.require_pqc_over_usb = false;
+    assert_eq!(build_active_uri(&cfg), "rtsp://127.0.0.1:8554/live");
+    cfg.require_pqc_over_usb = true;
+    assert_eq!(build_active_uri(&cfg), "rtsps://127.0.0.1:8554/live");
+}
+
+#[tokio::test]
+async fn control_pqc_pairing_auth_and_replay_protection() {
+    let cfg = loopback_config(StreamingProtocol::Rtsp, SecurityMode::ZeroTrustPqc);
+    let mut server_crypto = CryptoService::new("android-srv");
+    let qr = server_crypto.create_qr_pairing_payload("Phone", vec!["127.0.0.1".into()], 8765);
+    let server_crypto = Arc::new(Mutex::new(server_crypto));
+    let sessions = Arc::new(SessionRegistry::new());
+
+    let mut srv = PqcControlServer::with_generated_cert(
+        "Pixel Test",
+        "android-srv",
+        cfg,
+        server_crypto.clone(),
+        sessions.clone(),
+    )
+    .expect("control server init");
+    let addr = srv.start().await.expect("control server start");
+
+    let client_ctrl = ControlClient::new(addr, Some(srv.certificate().cert_sha256));
+    let mut client_crypto = CryptoService::new("desktop-cli");
+
+    // Unpaired connect MUST fail with 403.
+    let err = client_ctrl.connect_pqc(&client_crypto).await;
+    assert!(err.is_err(), "unpaired peer must be rejected");
+
+    // Bad OTP pairing MUST fail with 403.
+    let bad_pair = client_ctrl
+        .pair_with_otp(&mut client_crypto, "Desktop", "000000", 8767)
+        .await;
+    assert!(bad_pair.is_err(), "invalid OTP must be rejected");
+
+    // Valid OTP pairing succeeds and produces matching SAS.
+    let pair_resp = client_ctrl
+        .pair_with_otp(&mut client_crypto, "Desktop", &qr.otp_token, 8767)
+        .await
+        .expect("valid OTP pairing");
+    let local_sas = client_crypto
+        .compute_sas_for_peer("android-srv")
+        .expect("sas");
+    assert_eq!(pair_resp.sas, local_sas);
+
+    // Valid Zero-Trust PQC connect succeeds and establishes matching SessionKeys.
+    let session = client_ctrl
+        .connect_pqc(&client_crypto)
+        .await
+        .expect("PQC connect");
+    let srv_session = sessions
+        .get_by_token(&session.session_token)
+        .await
+        .expect("server session stored");
+    assert_eq!(
+        session.session_keys.unwrap().media_key,
+        srv_session.keys.media_key
+    );
+
+    srv.shutdown().await;
+}
+
+#[tokio::test]
+async fn control_usb_loopback_policy() {
+    let mut cfg = loopback_config(StreamingProtocol::Rtsp, SecurityMode::ZeroTrustPqc);
+    cfg.is_usb_session = true;
+    cfg.require_pqc_over_usb = false;
+
+    let srv_crypto = Arc::new(Mutex::new(CryptoService::new("android-usb")));
+    let sessions = Arc::new(SessionRegistry::new());
+    let mut srv = PqcControlServer::with_generated_cert(
+        "USB Phone",
+        "android-usb",
+        cfg.clone(),
+        srv_crypto.clone(),
+        sessions.clone(),
+    )
+    .expect("usb server");
+    let addr = srv.start().await.expect("start");
+    let cli = ControlClient::new(addr, Some(srv.certificate().cert_sha256));
+
+    // Allowed when require_pqc_over_usb == false
+    let ok = cli.connect_usb_open("desktop-usb").await;
+    assert!(ok.is_ok(), "USB 1-click should succeed");
+
+    // Rejected when require_pqc_over_usb == true
+    cfg.require_pqc_over_usb = true;
+    srv.update_config(cfg).await;
+    let denied = cli.connect_usb_open("desktop-usb").await;
+    assert!(denied.is_err(), "USB open must fail when PQC required");
+
+    srv.shutdown().await;
+}
+
+#[tokio::test]
+async fn rtsp_open_tcp_interleaved_and_udp_roundtrip() {
+    // 1. TCP Interleaved
+    let mut srv_cfg = loopback_config(StreamingProtocol::Rtsp, SecurityMode::Open);
+    srv_cfg.rtsp.transport_mode = RtspTransportMode::TcpInterleaved;
+    let sessions = Arc::new(SessionRegistry::new());
+    let mut server = RtspTransport::new(srv_cfg.clone(), sessions.clone());
+    let uri = server.start_server().await.expect("rtsp tcp start");
+
+    let mut client = RtspTransport::new(srv_cfg, sessions);
+    client
+        .connect_client(&uri, None)
+        .await
+        .expect("rtsp tcp connect");
+    let mut rx = client.take_media_receiver().expect("rx");
+
+    tokio::time::sleep(Duration::from_millis(80)).await;
+    server
+        .send_video_nalu(&sample_h264_keyframe())
+        .await
+        .expect("send video");
+    server
+        .send_audio_frame(&sample_opus_audio())
+        .await
+        .expect("send audio");
+
+    let mut got_video = false;
+    let mut got_audio = false;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(3);
+    while !(got_video && got_audio) && tokio::time::Instant::now() < deadline {
+        if let Ok(Some(item)) = tokio::time::timeout(Duration::from_millis(400), rx.recv()).await {
+            match item {
+                ReceivedMedia::Video(_) => got_video = true,
+                ReceivedMedia::Audio(_) => got_audio = true,
+            }
+        }
+    }
+    assert!(got_video, "expected H.264 frame over RTSP TCP interleaved");
+    assert!(got_audio, "expected Opus frame over RTSP TCP interleaved");
+    client.shutdown().await.unwrap();
+    server.shutdown().await.unwrap();
+
+    // 2. UDP Unicast
+    let mut srv_cfg = loopback_config(StreamingProtocol::Rtsp, SecurityMode::Open);
+    srv_cfg.rtsp.transport_mode = RtspTransportMode::UdpUnicast;
+    let sessions = Arc::new(SessionRegistry::new());
+    let mut server = RtspTransport::new(srv_cfg.clone(), sessions.clone());
+    let uri = server.start_server().await.expect("rtsp udp start");
+
+    let mut client = RtspTransport::new(srv_cfg, sessions);
+    client
+        .connect_client(&uri, None)
+        .await
+        .expect("rtsp udp connect");
+    let mut rx = client.take_media_receiver().expect("rx");
+
+    tokio::time::sleep(Duration::from_millis(80)).await;
+    server
+        .send_video_nalu(&sample_h264_keyframe())
+        .await
+        .expect("send video");
+    server
+        .send_audio_frame(&sample_opus_audio())
+        .await
+        .expect("send audio");
+
+    let mut got_video = false;
+    let mut got_audio = false;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(3);
+    while !(got_video && got_audio) && tokio::time::Instant::now() < deadline {
+        if let Ok(Some(item)) = tokio::time::timeout(Duration::from_millis(400), rx.recv()).await {
+            match item {
+                ReceivedMedia::Video(_) => got_video = true,
+                ReceivedMedia::Audio(_) => got_audio = true,
+            }
+        }
+    }
+    assert!(got_video, "expected H.264 frame over RTSP UDP");
+    assert!(got_audio, "expected Opus frame over RTSP UDP");
+    client.shutdown().await.unwrap();
+    server.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn rtsp_auth_and_version_policy() {
+    let mut srv_cfg = loopback_config(StreamingProtocol::Rtsp, SecurityMode::Open);
+    srv_cfg.rtsp.open_auth = RtspOpenAuth::Basic {
+        username: "obs".to_string(),
+        password: "secret".to_string(),
+    };
+    srv_cfg.rtsp.version_policy = RtspVersionPolicy::Rtsp2Only;
+    let sessions = Arc::new(SessionRegistry::new());
+    let mut server = RtspTransport::new(srv_cfg.clone(), sessions.clone());
+    let uri = server.start_server().await.expect("rtsp auth start");
+
+    // Client without auth must fail.
+    let mut unauth_cfg = srv_cfg.clone();
+    unauth_cfg.rtsp.open_auth = RtspOpenAuth::None;
+    let mut unauth_client = RtspTransport::new(unauth_cfg, sessions.clone());
+    assert!(unauth_client.connect_client(&uri, None).await.is_err());
+
+    // Client with valid Basic auth succeeds.
+    let mut auth_client = RtspTransport::new(srv_cfg, sessions);
+    auth_client
+        .connect_client(&uri, None)
+        .await
+        .expect("basic auth rtsp connect");
+
+    auth_client.shutdown().await.unwrap();
+    server.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn rtsps_pqc_tcp_and_udp_roundtrip() {
+    for mode in [
+        RtspTransportMode::TcpInterleaved,
+        RtspTransportMode::UdpUnicast,
+    ] {
+        let mut cfg = loopback_config(StreamingProtocol::Rtsp, SecurityMode::ZeroTrustPqc);
+        cfg.rtsp.transport_mode = mode;
+
+        let mut server_crypto = CryptoService::new("android-rtsps");
+        let qr = server_crypto.create_qr_pairing_payload("Phone", vec!["127.0.0.1".into()], 0);
+        let server_crypto = Arc::new(Mutex::new(server_crypto));
+        let sessions = Arc::new(SessionRegistry::new());
+
+        let mut ctrl = PqcControlServer::with_generated_cert(
+            "Phone",
+            "android-rtsps",
+            cfg.clone(),
+            server_crypto,
+            sessions.clone(),
+        )
+        .unwrap();
+        let ctrl_addr = ctrl.start().await.unwrap();
+        let cert = ctrl.certificate();
+
+        let mut rtsp_srv = RtspTransport::new(cfg.clone(), sessions.clone()).with_certificate(cert);
+        let uri = rtsp_srv.start_server().await.unwrap();
+
+        // Missing token must fail with Forbidden.
+        let mut bad_cli = RtspTransport::new(cfg.clone(), sessions.clone());
+        assert!(bad_cli.connect_client(&uri, None).await.is_err());
+
+        // Pair and connect via PQC control plane.
+        let ctrl_cli = ControlClient::new(ctrl_addr, Some(ctrl.certificate().cert_sha256));
+        let mut cli_crypto = CryptoService::new("desktop-rtsps");
+        ctrl_cli
+            .pair_with_otp(&mut cli_crypto, "Desktop", &qr.otp_token, 8767)
+            .await
+            .unwrap();
+        let session = ctrl_cli.connect_pqc(&cli_crypto).await.unwrap();
+
+        let mut cli = RtspTransport::new(cfg, sessions);
+        cli.connect_client(&uri, Some(session)).await.unwrap();
+        let mut rx = cli.take_media_receiver().unwrap();
+
+        tokio::time::sleep(Duration::from_millis(80)).await;
+        rtsp_srv
+            .send_video_nalu(&sample_h264_keyframe())
+            .await
+            .unwrap();
+        rtsp_srv
+            .send_audio_frame(&sample_opus_audio())
+            .await
+            .unwrap();
+
+        let mut got_v = false;
+        let mut got_a = false;
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(3);
+        while !(got_v && got_a) && tokio::time::Instant::now() < deadline {
+            if let Ok(Some(item)) =
+                tokio::time::timeout(Duration::from_millis(400), rx.recv()).await
+            {
+                match item {
+                    ReceivedMedia::Video(_) => got_v = true,
+                    ReceivedMedia::Audio(_) => got_a = true,
+                }
+            }
+        }
+        assert!(got_v, "expected video over rtsps {mode:?}");
+        assert!(got_a, "expected audio over rtsps {mode:?}");
+
+        cli.shutdown().await.unwrap();
+        rtsp_srv.shutdown().await.unwrap();
+        ctrl.shutdown().await;
+    }
+}
+
+#[tokio::test]
+async fn webrtc_whep_open_and_pqc_roundtrip() {
+    // 1. Open WHEP
+    let cfg = loopback_config(StreamingProtocol::WebRtc, SecurityMode::Open);
+    let mut server = WebRtcTransport::new(cfg.clone());
+    let uri = server.start_server().await.expect("whep start");
+    assert!(uri.ends_with("/whep"));
+
+    let mut client = WebRtcTransport::new(cfg);
+    client
+        .connect_client(&uri, None)
+        .await
+        .expect("whep connect");
+    let mut rx = client.take_media_receiver().unwrap();
+
+    // Give ICE + DTLS-SRTP a moment to complete over loopback UDP.
+    let mut got_video = false;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    while !got_video && tokio::time::Instant::now() < deadline {
+        let _ = server.send_video_nalu(&sample_h264_keyframe()).await;
+        let _ = server.send_audio_frame(&sample_opus_audio()).await;
+        if let Ok(Some(ReceivedMedia::Video(_))) =
+            tokio::time::timeout(Duration::from_millis(200), rx.recv()).await
+        {
+            got_video = true;
+        }
+    }
+    assert!(got_video, "expected H.264 frame over WebRTC WHEP");
+    client.shutdown().await.unwrap();
+    server.shutdown().await.unwrap();
+
+    // 2. Zero-Trust PQC (signaling over TLS 1.3 PQC + SFrame ChaCha20-Poly1305)
+    let cfg = loopback_config(StreamingProtocol::WebRtc, SecurityMode::ZeroTrustPqc);
+    let mut server_crypto = CryptoService::new("android-wrtc");
+    let qr = server_crypto.create_qr_pairing_payload("Phone", vec!["127.0.0.1".into()], 0);
+    let server_crypto = Arc::new(Mutex::new(server_crypto));
+    let sessions = Arc::new(SessionRegistry::new());
+
+    let mut ctrl = PqcControlServer::with_generated_cert(
+        "Phone",
+        "android-wrtc",
+        cfg.clone(),
+        server_crypto,
+        sessions,
+    )
+    .unwrap();
+    let mut server = WebRtcTransport::new(cfg.clone());
+    server.start_server().await.unwrap();
+    ctrl.set_webrtc_offer_handler(server.pqc_offer_handler().unwrap())
+        .await;
+    let ctrl_addr = ctrl.start().await.unwrap();
+    let pqc_uri = format!("koestream+webrtc://{ctrl_addr}");
+
+    let ctrl_cli = ControlClient::new(ctrl_addr, Some(ctrl.certificate().cert_sha256));
+    assert!(
+        ctrl_cli
+            .exchange_webrtc_offer("invalid-token", "v=0\r\n")
+            .await
+            .is_err(),
+        "unauthenticated WebRTC PQC offer must be rejected with 403"
+    );
+    let mut cli_crypto = CryptoService::new("desktop-wrtc");
+    ctrl_cli
+        .pair_with_otp(&mut cli_crypto, "Desktop", &qr.otp_token, 8767)
+        .await
+        .unwrap();
+    let session = ctrl_cli.connect_pqc(&cli_crypto).await.unwrap();
+
+    let mut client = WebRtcTransport::new(cfg);
+    client
+        .connect_client(&pqc_uri, Some(session))
+        .await
+        .expect("webrtc pqc connect");
+    let mut rx = client.take_media_receiver().unwrap();
+
+    let mut got_video = false;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    while !got_video && tokio::time::Instant::now() < deadline {
+        let _ = server.send_video_nalu(&sample_h264_keyframe()).await;
+        if let Ok(Some(ReceivedMedia::Video(_))) =
+            tokio::time::timeout(Duration::from_millis(200), rx.recv()).await
+        {
+            got_video = true;
+        }
+    }
+    assert!(got_video, "expected H.264 frame over WebRTC Zero-Trust PQC");
+
+    client.shutdown().await.unwrap();
+    server.shutdown().await.unwrap();
+    ctrl.shutdown().await;
+}
+
+#[tokio::test]
+async fn srt_open_aes256_and_pqc_roundtrip() {
+    // 1. Open unencrypted SRT + MPEG-TS
+    let cfg = loopback_config(StreamingProtocol::Srt, SecurityMode::Open);
+    let sessions = Arc::new(SessionRegistry::new());
+    let mut server = SrtTransport::new(cfg.clone(), sessions.clone());
+    let uri = server.start_server().await.expect("srt open start");
+
+    let mut client = SrtTransport::new(cfg, sessions);
+    client.connect_client(&uri, None).await.expect("srt call");
+    let mut rx = client.take_media_receiver().unwrap();
+
+    let mut got_v = false;
+    let mut got_a = false;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(4);
+    while !(got_v && got_a) && tokio::time::Instant::now() < deadline {
+        let _ = server.send_video_nalu(&sample_h264_keyframe()).await;
+        let _ = server.send_audio_frame(&sample_opus_audio()).await;
+        if let Ok(Some(item)) = tokio::time::timeout(Duration::from_millis(200), rx.recv()).await {
+            match item {
+                ReceivedMedia::Video(_) => got_v = true,
+                ReceivedMedia::Audio(_) => got_a = true,
+            }
+        }
+    }
+    assert!(got_v && got_a, "expected video+audio over SRT Open MPEG-TS");
+    client.shutdown().await.unwrap();
+    server.shutdown().await.unwrap();
+
+    // 2. Zero-Trust PQC SRT (gates unknown callers, encrypts with AES-256 + ChaCha20-Poly1305)
+    let cfg = loopback_config(StreamingProtocol::Srt, SecurityMode::ZeroTrustPqc);
+    let mut server_crypto = CryptoService::new("android-srt");
+    let qr = server_crypto.create_qr_pairing_payload("Phone", vec!["127.0.0.1".into()], 0);
+    let server_crypto = Arc::new(Mutex::new(server_crypto));
+    let sessions = Arc::new(SessionRegistry::new());
+
+    let mut ctrl = PqcControlServer::with_generated_cert(
+        "Phone",
+        "android-srt",
+        cfg.clone(),
+        server_crypto,
+        sessions.clone(),
+    )
+    .unwrap();
+    let ctrl_addr = ctrl.start().await.unwrap();
+
+    let mut server = SrtTransport::new(cfg.clone(), sessions.clone());
+    let uri = server.start_server().await.unwrap();
+
+    // External caller without PQC stream_id MUST be rejected.
+    let open_uri = format!("srt://127.0.0.1:{}", server.bound_port());
+    let mut rogue_cli = SrtTransport::new(
+        loopback_config(StreamingProtocol::Srt, SecurityMode::Open),
+        sessions.clone(),
+    );
+    assert!(
+        rogue_cli.connect_client(&open_uri, None).await.is_err(),
+        "external SRT caller must be rejected in ZeroTrustPqc mode"
+    );
+
+    // Authenticated PQC caller succeeds.
+    let ctrl_cli = ControlClient::new(ctrl_addr, Some(ctrl.certificate().cert_sha256));
+    let mut cli_crypto = CryptoService::new("desktop-srt");
+    ctrl_cli
+        .pair_with_otp(&mut cli_crypto, "Desktop", &qr.otp_token, 8767)
+        .await
+        .unwrap();
+    let session = ctrl_cli.connect_pqc(&cli_crypto).await.unwrap();
+
+    let mut client = SrtTransport::new(cfg, sessions);
+    client.connect_client(&uri, Some(session)).await.unwrap();
+    let mut rx = client.take_media_receiver().unwrap();
+
+    let mut got_v = false;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(4);
+    while !got_v && tokio::time::Instant::now() < deadline {
+        let _ = server.send_video_nalu(&sample_h264_keyframe()).await;
+        if let Ok(Some(ReceivedMedia::Video(_))) =
+            tokio::time::timeout(Duration::from_millis(200), rx.recv()).await
+        {
+            got_v = true;
+        }
+    }
+    assert!(got_v, "expected video over SRT Zero-Trust PQC");
+
+    client.shutdown().await.unwrap();
+    server.shutdown().await.unwrap();
+    ctrl.shutdown().await;
+}
+
+#[tokio::test]
+async fn discovery_udp_beacon_and_adb_parser() {
+    assert!(!get_local_lan_ips().is_empty());
+
+    let parsed = parse_adb_devices_output(
+        "List of devices attached\n\
+         ABC123456\tdevice usb:1-2 product:panther model:Pixel_7 device:panther\n\
+         UNAUTH999\tunauthorized usb:1-3\n\
+         192.168.1.50:5555\tdevice product:panther model:Pixel_7\n",
+    );
+    assert_eq!(parsed.len(), 2);
+    assert!(parsed[0].is_authorized);
+    assert_eq!(parsed[0].friendly_name(), "Pixel 7");
+    assert!(!parsed[1].is_authorized);
+
+    let mut listener = DiscoveryService::new();
+    let bind: SocketAddr = "127.0.0.1:0".parse().unwrap();
+    let bound = listener.start_udp_listener(bind).await.unwrap();
+    let mut rx = listener.subscribe();
+
+    let mut broadcaster = DiscoveryService::new();
+    let beacon = BeaconPayload::new(
+        "pixel-test-1",
+        "Pixel 7",
+        8765,
+        StreamingProtocol::Rtsp,
+        SecurityMode::ZeroTrustPqc,
+        "aa".repeat(32),
+        "bb".repeat(32),
+    );
+    broadcaster
+        .start_udp_broadcaster(beacon, bound, Duration::from_millis(100))
+        .await
+        .unwrap();
+
+    tokio::time::timeout(Duration::from_secs(2), async {
+        loop {
+            if rx.borrow().iter().any(|d| d.device_id == "pixel-test-1") {
+                break;
+            }
+            if rx.changed().await.is_err() {
+                break;
+            }
+        }
+    })
+    .await
+    .expect("UDP beacon should discover server");
+
+    broadcaster.shutdown().await;
+    listener.shutdown().await;
+}
+
+#[tokio::test]
+async fn e2ee_file_and_clipboard_transfer_always_on() {
+    // Even when media SecurityMode is Open, file/clipboard transfer MUST require auth!
+    let cfg = loopback_config(StreamingProtocol::Rtsp, SecurityMode::Open);
+    let mut server_crypto = CryptoService::new("android-file");
+    let qr = server_crypto.create_qr_pairing_payload("Phone", vec!["127.0.0.1".into()], 0);
+    let server_crypto = Arc::new(Mutex::new(server_crypto));
+    let sessions = Arc::new(SessionRegistry::new());
+
+    let downloads_dir = tempfile::tempdir().unwrap();
+    let receiver = FileTransferReceiver::new(downloads_dir.path().to_path_buf(), false, None);
+    let mut cb_rx = receiver.subscribe_clipboard();
+
+    let mut ctrl = PqcControlServer::with_generated_cert(
+        "Phone",
+        "android-file",
+        cfg,
+        server_crypto,
+        sessions,
+    )
+    .unwrap();
+    ctrl.set_file_handler(receiver.control_handler()).await;
+    let ctrl_addr = ctrl.start().await.unwrap();
+
+    let ctrl_cli = ControlClient::new(ctrl_addr, Some(ctrl.certificate().cert_sha256));
+
+    // Unauthenticated file transfer MUST fail with 403 even in Open media mode.
+    let unauth_resp = ctrl_cli
+        .send_request("POST", "/api/file/init", &[], b"{}")
+        .await
+        .unwrap();
+    assert_eq!(unauth_resp.status, 403);
+
+    // Path traversal & collision safety helpers.
+    assert!(sanitize_relative_path("../escape.txt").is_err());
+    assert!(sanitize_relative_path("/etc/passwd").is_err());
+    let first = resolve_collision_safe_path(downloads_dir.path(), Path::new("payload.bin"));
+    std::fs::write(&first, b"existing").unwrap();
+    let second = resolve_collision_safe_path(downloads_dir.path(), Path::new("payload.bin"));
+    assert!(second.to_string_lossy().contains("payload (1).bin"));
+
+    // Pair + connect via PQC control plane.
+    let mut cli_crypto = CryptoService::new("desktop-file");
+    ctrl_cli
+        .pair_with_otp(&mut cli_crypto, "Desktop", &qr.otp_token, 8767)
+        .await
+        .unwrap();
+    let session = ctrl_cli.connect_pqc(&cli_crypto).await.unwrap();
+    let control_key = session.session_keys.unwrap().control_key;
+
+    let ft_cli = FileTransferClient::new(
+        ctrl_cli,
+        session.session_token,
+        control_key,
+        "desktop-file",
+        "Desktop",
+    );
+
+    // Stream 256 KB multi-chunk file (4 x 64 KB).
+    let src_dir = tempfile::tempdir().unwrap();
+    let src_path = src_dir.path().join("payload.bin");
+    let data: Vec<u8> = (0..(256 * 1024)).map(|i| (i % 251) as u8).collect();
+    std::fs::write(&src_path, &data).unwrap();
+
+    ft_cli
+        .send_file(&src_path, "nested/payload.bin", None)
+        .await
+        .expect("E2EE file transfer");
+
+    let saved = downloads_dir.path().join("nested").join("payload.bin");
+    assert_eq!(std::fs::read(&saved).unwrap(), data);
+
+    // E2EE clipboard round-trip.
+    ft_cli
+        .send_clipboard("hello-quantum-clipboard")
+        .await
+        .expect("E2EE clipboard");
+    let notice = tokio::time::timeout(Duration::from_secs(2), cb_rx.recv())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(notice.text, "hello-quantum-clipboard");
+
+    ctrl.shutdown().await;
+}

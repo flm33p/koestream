@@ -1,11 +1,15 @@
 [workspace]
 resolver = "2"
-members = ["crates/koestream-crypto", "crates/koestream-media"]
+members = [
+    "crates/koestream-crypto",
+    "crates/koestream-media",
+    "crates/koestream-transport",
+]
 
 [workspace.package]
 version = "0.1.0"
 edition = "2021"
-rust-version = "1.88"
+rust-version = "1.89"
 license = "MIT"
 authors = ["KoeStream Contributors"]
 
@@ -42,3 +46,15 @@ cc = "1.2"
 libloading = "0.8"
 libc = "0.2"
 jni = "0.21"
+tokio = { version = "1", features = ["full"] }
+tokio-rustls = "0.26"
+str0m = { version = "0.26", default-features = false, features = ["aws-lc-rs"] }
+srt-tokio = "0.5"
+srt-protocol = "0.5"
+mdns-sd = { version = "0.23", default-features = false, features = ["async"] }
+if-addrs = "0.16"
+bytes = "1"
+futures-util = "0.3"
+socket2 = "0.6"
+tracing = "0.1"
+async-trait = "0.1"
