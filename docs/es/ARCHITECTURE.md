@@ -1,125 +1,81 @@
-# KoeStream — Arquitectura del Sistema
+# KoeStream — Arquitectura del Sistema (v1.0.0)
 
 🌐 **Idioma:** [**🇪🇸 Español**](ARCHITECTURE.md) | [**🇬🇧 English**](../en/ARCHITECTURE.md)
 
 ## 1. Visión Arquitectónica
 
-**KoeStream** emplea un **Monorepo unificado en Flutter + Módulos Nativos en Kotlin y C++ FFI** que compila dos topologías de ejecución especializadas a partir de un mismo núcleo compartido de protocolos, criptografía e internacionalización (`lib/protocol/` y `lib/core/`):
+**KoeStream v1.0.0** separa estrictamente la interfaz de usuario de la ingeniería de sistemas:
 
-1. **Destino Android (`MobileServerScreen` + `StreamingForegroundService.kt`)**:
-   - Captura vídeo codificado por hardware (`Camera2` -> `MediaCodec` H.264, H.265/HEVC o AV1) y audio de baja latencia (`AudioRecord` -> Opus).
-   - Ejecuta un servidor autónomo multi-protocolo (`WebRTC`, `RTSP 2.0`, `SRT`) y anuncia su disponibilidad mediante mDNS y balizas UDP Broadcast.
-2. **Destino Escritorio (`DesktopShell` + `native/virtual_cam/koestream_vcam.cpp`)**:
-   - Descubre dispositivos activos en la red local (o por túnel USB `adb forward`), verifica la identidad mutua Zero-Trust, decodifica el flujo e inyecta los fotogramas directamente en los drivers de cámara y micrófono virtual del sistema operativo.
+- **Core en Rust de 5 Crates (`rust/crates/*`)**: Gestiona criptografía, empaquetado/transcodificación multimedia, red multi-protocolo, descubrimiento LAN/USB y transferencia E2EE de archivos y portapapeles.
+- **Pipelines Multimedia Nativos**: Kotlin (`Camera2`/`MediaCodec`/`AudioRecord` + JNI) en Android, C++17 (Media Foundation, WASAPI y filtro DirectShow MIT compilado desde fuente) en Windows, y `libavcodec`/`libswscale` dinámico (VA-API/CPU) + `v4l2loopback` + PipeWire/PulseAudio en Linux.
+- **UI Flutter Modular (`lib/features/*`)**: Habla únicamente con `koestream-ffi` mediante `flutter_rust_bridge` v2 para RPCs de control, telemetría a 4 Hz y previsualización limitada — **los NALUs de vídeo y el audio PCM a 48 kHz nunca cruzan el heap/GC de Dart**.
 
 ---
 
-## 2. Arquitectura POO de Protocolos y Empaquetado RTP (Herencia y Polimorfismo)
+## 2. Organización del Workspace Rust (`rust/crates/*`)
 
-El núcleo de red (`lib/protocol/`) aplica los patrones **Strategy**, **Template Method** y **Factory** mediante dos jerarquías de clases abstractas implementadas desde cero siguiendo los RFCs de la IETF:
+| Crate | Ruta | Responsabilidad |
+| :--- | :--- | :--- |
+| **`koestream-crypto`** | `rust/crates/koestream-crypto/` | PQC híbrido (`X25519 + ML-KEM-768`), `TLS 1.3 X25519MLKEM768` (`rustls` + `aws-lc-rs`), desafío-respuesta `HMAC-SHA256` con caché anti-replay, AEAD `ChaCha20-Poly1305`, pairing QR compacto + SAS de 6 dígitos y persistencia en almacén del SO (DPAPI / Secret Service / Android Keystore). |
+| **`koestream-media`** | `rust/crates/koestream-media/` | Empaquetadores RTP (H.264 RFC 6184, H.265 RFC 7798, AV1-RTP) y ensamblador `RtpVideoAssembler`, mux/demux MPEG-TS ISO 13818-1, `opus-pure` (Rust puro, MIT) + PCM 48 kHz, SIMD NV12→RGBA (`yuvutils-rs`), ring-buffer de preview y puentes nativos (`platform/windows.rs`, `platform/linux.rs`, `ingress.rs`). |
+| **`koestream-transport`** | `rust/crates/koestream-transport/` | Trait `MediaTransport` compartido sobre **WebRTC** (`str0m` sans-I/O + WHEP), **RTSP 1.0/2.0** (UDP unicast, TCP interleaved `$`, `rtsps://`) y **SRT** (`srt-tokio` + MPEG-TS). Incluye descubrimiento triple (`discovery.rs`), gestor USB ADB (`usb_adb.rs`), plano de control TLS 1.3 PQC (`control.rs`) y transferencia E2EE siempre activa (`file_transfer.rs`). |
+| **`koestream-ffi`** | `rust/crates/koestream-ffi/` | API de control/telemetría/preview con `flutter_rust_bridge` v2 (`api.rs`, `models.rs`, `runtime.rs`) compilada como `cdylib` + `rlib` y puntos de entrada JNI para Android. |
+| **`koestream-bench`** | `rust/crates/koestream-bench/` | Microbenchmarks de cripto/medios y harness E2E de 24 escenarios en loopback con inyección determinista de pérdidas y delay. |
 
-1. **`ProtocolTransport` (`lib/protocol/transports/`)**:
-   - `WebRtcProtocolTransport`: Negociación SDP (`RFC 8866`), Trickle ICE y telemetría RTP en tiempo real.
-   - `Rtsp2ProtocolTransport`: Implementación pura de **RTSP 2.0 (`RFC 7826`)** con máquina de estados (`Init`, `Ready`, `Playing`), pipelining y entramado binario intercalado (`0x24 '$'` + canal + longitud + paquete RTP).
-   - `SrtProtocolTransport`: Entramado binario UDP de **SRT (`draft-sharabayko-srt`)** con paquetes de Datos (`F=0`) y Control (`F=1`: Handshake, Keep-Alive, ACK, NAK).
-2. **`RtpPayloadPacketizer` (`lib/protocol/rtp/`)**:
-   - `H264RtpPacketizer` (**RFC 6184**): Single NALU, `STAP-A` y `FU-A`.
-   - `H265RtpPacketizer` (**RFC 7798**): Cabecera HEVC de 2 bytes, `AP` (Type 48) y `FU` (Type 49).
-   - `Av1RtpPacketizer` (**IETF AV1-RTP**): Cabecera de agregación AV1 (`Z`, `Y`, `W`, `N`) y fragmentación OBU con codificación `leb128`.
-   - `OpusRtpPacketizer` (**RFC 7587**): Audio Opus `48 kHz` con corrección de errores in-band FEC.
+---
+
+## 3. Flujo del Plano de Datos Nativo (Sin GC de Dart)
 
 ```mermaid
-classDiagram
-    class ProtocolTransport {
-        <<abstract>>
-        +StreamingProtocol protocol
-        +String protocolVersion
-        +String rfcSpecification
-        +calculateRecommendedBitrate()
-        +buildStreamUrl()
-        +handleSignalingMessage()
-    }
-    class WebRtcProtocolTransport
-    class Rtsp2ProtocolTransport
-    class SrtProtocolTransport
+flowchart LR
+    subgraph Android ["Emisor Android"]
+        Cam["Camera2 + MediaCodec\n(H.264 / H.265 / AV1)"]
+        Aud["AudioRecord 48 kHz\n(NS / AEC)"]
+    end
 
-    class RtpPayloadPacketizer {
-        <<abstract>>
-        +String codecMimeSubtype
-        +int defaultPayloadType
-        +packetizeFrame()
-        +depacketizePackets()
-        +buildSdpAttributes()
-    }
-    class H264RtpPacketizer
-    class H265RtpPacketizer
-    class Av1RtpPacketizer
-    class OpusRtpPacketizer
+    subgraph Core ["Core Rust (koestream-*)"]
+        Ing["koestream-media\nOpus / PCM + RTP / MPEG-TS"]
+        Cry["koestream-crypto\nAEAD PQC / TLS 1.3 opcional"]
+        Trp["koestream-transport\nWebRTC | RTSP 1.0/2.0 | SRT"]
+    end
 
-    ProtocolTransport <|-- WebRtcProtocolTransport
-    ProtocolTransport <|-- Rtsp2ProtocolTransport
-    ProtocolTransport <|-- SrtProtocolTransport
+    subgraph Desktop ["Receptor Desktop"]
+        Win["Windows (C++17 vía build.rs)\nWMF -> SIMD NV12->RGBA\nFiltro DirectShow (HKCU) + WASAPI"]
+        Lin["Linux (libloading + ioctl)\nlibavcodec (VA-API/CPU)\nv4l2loopback + PipeWire/PulseAudio"]
+        Ui["UI Flutter (lib/features/*)\nControl + Telemetría 4 Hz + Preview limitado"]
+    end
 
-    RtpPayloadPacketizer <|-- H264RtpPacketizer
-    RtpPayloadPacketizer <|-- H265RtpPacketizer
-    RtpPayloadPacketizer <|-- Av1RtpPacketizer
-    RtpPayloadPacketizer <|-- OpusRtpPacketizer
-
-    ProtocolTransport --> RtpPayloadPacketizer : delega empaquetado RTP y SDP
+    Cam -->|"JNI DirectByteBuffer"| Ing
+    Aud -->|"JNI DirectByteBuffer"| Ing
+    Ing --> Cry --> Trp
+    Trp --> Win
+    Trp --> Lin
+    Win -.->|"Preview ring-buffer (si pestaña visible)"| Ui
+    Lin -.->|"Preview ring-buffer (si pestaña visible)"| Ui
 ```
 
 ---
 
-## 3. Jerarquía POO de Cámara y Audio Virtual (`VirtualCamDriver` & `VirtualAudioRouter`)
+## 4. Topología de Puertos Dedicada
 
-Los servicios de dispositivos virtuales de escritorio (`lib/desktop/services/`) utilizan herencia multinivel, polimorfismo y el patrón **Null-Object** para aislar las implementaciones nativas de Windows y Linux sin condicionales `if/switch` acoplados:
+| Puerto | Protocolo | Uso | Modo de Seguridad |
+| :---: | :--- | :--- | :--- |
+| **`8765`** | TCP / TLS 1.3 PQC | Control Android, pairing, `/api/connect` y transferencia de archivos/portapapeles | **Siempre Zero-Trust PQC** (`X25519MLKEM768`) |
+| **`8766`** | UDP Broadcast | Beacons de descubrimiento en LAN | Solo metadatos locales |
+| **`8767`** | TCP / TLS 1.3 PQC | Control Desktop / recepción de archivos y portapapeles | **Siempre Zero-Trust PQC** |
+| **`8768`** | HTTP (solo WebRTC Abierto) | Señalización WHEP estándar para clientes/navegadores WebRTC externos | Abierto (`DTLS-SRTP` según RFC 8827) |
+| **`8554`** | TCP/UDP (RTSP / RTSPS) | RTSP 1.0/2.0 (`rtsp://` Abierto, `rtsps://` PQC) y túnel USB ADB | Según modo |
+| **`9000`** | UDP (SRT) | Listener SRT (`srt://` Abierto/AES-256, `koestream+srt://` PQC) | Según modo |
 
-1. **Jerarquía `VirtualCamDriver` (`lib/desktop/services/virtual_cam_service.dart`)**:
-   - `WindowsBridgeVirtualCamDriver` *(clase abstracta intermedia)*: Gestiona el puente de memoria compartida y el empaquetado de cabeceras de fotograma de 12 bytes (`[len, width, height]`).
-     - `ObsSharedMemoryVirtualCamDriver`: Detecta en el Registro (`CLSID {A3FCE0F5-3493-419F-958A-ABA1250EC20B}`) si **OBS Virtual Camera** está instalado e inyecta fotogramas sin abrir OBS Studio.
-     - `UnityCaptureVirtualCamDriver`: Inyecta en el filtro DirectShow **UnityCapture (`KoeStream Camera`)**.
-   - `LinuxV4l2LoopbackDriver`: Escribe los fotogramas decodificados directamente en `/dev/videoX` a través de `v4l2loopback`.
-   - `NoOpVirtualCamDriver`: Implementación del patrón **Null-Object** para el modo solo URL externa (`VirtualCamBackend.none`).
-2. **Jerarquía `VirtualAudioRouter` (`lib/desktop/services/virtual_audio_service.dart`)**:
-   - `WindowsWasapiAudioRouter`: Desactiva la atenuación de comunicaciones de Windows (`UserDuckingPreference = 3`) y selecciona directamente el ID de hardware de `CABLE Input (VB-Audio Virtual Cable)` o `Steam Streaming Microphone`.
-   - `LinuxPipeWireAudioRouter`: Crea y descarga dinámicamente `KoeStream_Sink` (`module-null-sink`) y `KoeStream_Virtual_Mic` (`module-remap-source`) mediante `pactl`.
+---
 
-```mermaid
-classDiagram
-    class VirtualCamDriver {
-        <<abstract>>
-        +VirtualCamBackend backend
-        +isAvailableOnHost()
-        +start(int width, int height, int fps)
-        +packFramePacket(Uint8List pixelBuffer, int width, int height)
-        +pushFrame(Uint8List pixelBuffer, int width, int height)
-        +stop()
-    }
-    class WindowsBridgeVirtualCamDriver {
-        <<abstract>>
-    }
-    class ObsSharedMemoryVirtualCamDriver
-    class UnityCaptureVirtualCamDriver
-    class LinuxV4l2LoopbackDriver
-    class NoOpVirtualCamDriver
+## 5. Estructura Modular de la UI Flutter (`lib/`)
 
-    class VirtualAudioRouter {
-        <<abstract>>
-        +String platformId
-        +prepareAudioEnvironment()
-        +detectEndpoints()
-        +initializeVirtualMic()
-        +disposeVirtualMic()
-    }
-    class WindowsWasapiAudioRouter
-    class LinuxPipeWireAudioRouter
-
-    VirtualCamDriver <|-- WindowsBridgeVirtualCamDriver
-    WindowsBridgeVirtualCamDriver <|-- ObsSharedMemoryVirtualCamDriver
-    WindowsBridgeVirtualCamDriver <|-- UnityCaptureVirtualCamDriver
-    VirtualCamDriver <|-- LinuxV4l2LoopbackDriver
-    VirtualCamDriver <|-- NoOpVirtualCamDriver
-
-    VirtualAudioRouter <|-- WindowsWasapiAudioRouter
-    VirtualAudioRouter <|-- LinuxPipeWireAudioRouter
-```
+- `lib/core/bridge/`: Bindings generados de `flutter_rust_bridge` v2 (`api.dart`, `frb_generated*.dart`), modelos tipados y controladores `ChangeNotifier` (`desktop_controller.dart`, `mobile_controller.dart`).
+- `lib/core/i18n/`: Localización JSON intercambiable en caliente (`en.json`, `es.json`).
+- `lib/core/theme/`: `koestream_theme.dart` con los tokens de diseño *Midnight Precision Instrument*.
+- `lib/features/devices/`: Shell de escritorio, lista de dispositivos descubiertos, tarjeta USB ADB, modal QR y diálogo de conexión manual.
+- `lib/features/av_monitor/`: Superficie de previsualización limitada y controles de ganancia/VU.
+- `lib/features/file_share/`: Interfaz compartida Desktop/Mobile de archivos y portapapeles E2EE.
+- `lib/features/settings/`: System tray, atajos personalizables, verificación de drivers virtuales, tema e idioma.
+- `lib/features/mobile_server/`: Pantalla de servidor Android, panel de opciones por protocolo y tarjeta URI, panel PQC, lista de equipos de confianza, escáner QR nativo con ZXing y Cortina Negra OLED.

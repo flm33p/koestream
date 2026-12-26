@@ -377,7 +377,14 @@ fn rtp_video_assembler_handles_in_order_nack_and_incomplete_eviction() {
     // Push 9 subsequent complete small frames to trigger eviction.
     let small = vec![0, 0, 0, 1, 0x41, 0x9A, 0x11, 0x22];
     for i in 1..=9u32 {
-        let p = h264.packetize(&small, 180_000 + i * 3000, 0x1111_2222, 500 + i as u16, 1200, false);
+        let p = h264.packetize(
+            &small,
+            180_000 + i * 3000,
+            0x1111_2222,
+            500 + i as u16,
+            1200,
+            false,
+        );
         assert!(assembler
             .push(p[0].clone(), VideoCodec::H264, &h264)
             .is_some());

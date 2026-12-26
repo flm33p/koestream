@@ -188,8 +188,7 @@ async fn accept_webrtc_offer(
         state.config.webrtc.congestion_control,
         WebRtcCongestionControl::AdaptiveGcc
     ) {
-        rtc.bwe()
-            .set_bitrate(Bitrate::kbps(500), Bitrate::mbps(16));
+        rtc.bwe().set_bitrate(Bitrate::kbps(500), Bitrate::mbps(16));
     }
     let candidate = Candidate::host(cand_addr, "udp")
         .map_err(|e| TransportError::WebRtc(format!("invalid local ICE candidate: {e}")))?;

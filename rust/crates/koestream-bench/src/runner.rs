@@ -35,9 +35,21 @@ pub struct ScenarioSpec {
 pub fn expand_scenarios(args: &BenchArgs) -> Vec<ScenarioSpec> {
     let protocols: Vec<(&str, StreamingProtocol, RtspTransportMode)> = match args.protocol {
         ProtocolFilter::All => vec![
-            ("WebRTC", StreamingProtocol::WebRtc, RtspTransportMode::UdpUnicast),
-            ("RTSP-UDP", StreamingProtocol::Rtsp, RtspTransportMode::UdpUnicast),
-            ("RTSP-TCP", StreamingProtocol::Rtsp, RtspTransportMode::TcpInterleaved),
+            (
+                "WebRTC",
+                StreamingProtocol::WebRtc,
+                RtspTransportMode::UdpUnicast,
+            ),
+            (
+                "RTSP-UDP",
+                StreamingProtocol::Rtsp,
+                RtspTransportMode::UdpUnicast,
+            ),
+            (
+                "RTSP-TCP",
+                StreamingProtocol::Rtsp,
+                RtspTransportMode::TcpInterleaved,
+            ),
             ("SRT", StreamingProtocol::Srt, RtspTransportMode::UdpUnicast),
         ],
         ProtocolFilter::WebRtc => vec![(
@@ -55,11 +67,7 @@ pub fn expand_scenarios(args: &BenchArgs) -> Vec<ScenarioSpec> {
             StreamingProtocol::Rtsp,
             RtspTransportMode::TcpInterleaved,
         )],
-        ProtocolFilter::Srt => vec![(
-            "SRT",
-            StreamingProtocol::Srt,
-            RtspTransportMode::UdpUnicast,
-        )],
+        ProtocolFilter::Srt => vec![("SRT", StreamingProtocol::Srt, RtspTransportMode::UdpUnicast)],
     };
 
     let modes: Vec<SecurityMode> = match args.security {
@@ -85,7 +93,9 @@ pub fn expand_scenarios(args: &BenchArgs) -> Vec<ScenarioSpec> {
                     fps: args.fps,
                     frame_bytes: args.frame_bytes,
                     srt_latency_ms: args.srt_latency_ms,
-                    seed: args.seed.wrapping_add(scenario_idx.wrapping_mul(0x9E37_79B9)),
+                    seed: args
+                        .seed
+                        .wrapping_add(scenario_idx.wrapping_mul(0x9E37_79B9)),
                 });
             }
         }
@@ -118,13 +128,14 @@ pub async fn run_e2e_scenario(spec: &ScenarioSpec) -> Result<ScenarioResult, Str
     );
     let has_impairment = !impairment.is_noop();
     let is_srt = spec.protocol == StreamingProtocol::Srt;
-    let is_rtsp_tcp =
-        spec.protocol == StreamingProtocol::Rtsp && spec.rtsp_mode == RtspTransportMode::TcpInterleaved;
+    let is_rtsp_tcp = spec.protocol == StreamingProtocol::Rtsp
+        && spec.rtsp_mode == RtspTransportMode::TcpInterleaved;
 
     let impairment_note = if !has_impairment {
         "No artificial impairment (clean loopback)".to_string()
     } else if is_srt {
-        "UdpImpairmentProxy (SRT data packets dropped/delayed; control packets base delay only)".to_string()
+        "UdpImpairmentProxy (SRT data packets dropped/delayed; control packets base delay only)"
+            .to_string()
     } else if is_rtsp_tcp {
         "Inline TCP HoL retransmission stall emulation (max(2*base_delay, 8ms))".to_string()
     } else {

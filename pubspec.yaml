@@ -1,10 +1,11 @@
 name: koestream
 description: >-
   KoeStream — Cross-platform ultra-low-latency camera and microphone streaming
-  suite for Android, Windows, and Linux with Zero-Trust E2EE pairing and
-  multi-protocol transport (WebRTC, RTSP 2.0, SRT).
+  suite powered by a Rust 5-crate core, hybrid post-quantum cryptography
+  (X25519 + ML-KEM-768), multi-protocol transport (WebRTC, RTSP 1.0/2.0, SRT),
+  and native OS media pipelines for Android, Windows, and Linux.
 publish_to: 'none'
-version: 2.2.0+4
+version: 1.0.0+1
 
 environment:
   sdk: '>=3.3.0 <4.0.0'

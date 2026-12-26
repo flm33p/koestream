@@ -1,6 +1,6 @@
 #!/usr/bin/env sh
 # KoeStream Pre-Push Hook
-# Prevents accidentally pushing private GitHub tokens or unignored build binaries.
+# Prevents accidentally pushing release tokens or unignored build binaries.
 
 if git status --porcelain | grep -Eq "\.env\.release"; then
   echo "[KoeStream Pre-Push] ERROR: .env.release must not be tracked by Git."

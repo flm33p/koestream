@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="color-scheme" content="dark" />
+  <title>KoeStream v1.0.0 — Studio Camera &amp; Mic Streaming</title>
+  <meta name="description" content="Turn your Android phone into a studio-grade wireless or USB virtual camera and microphone for Windows and Linux. Rust 5-crate core, ML-KEM-768 post-quantum security, WebRTC/RTSP/SRT." />
+  <link rel="icon" href="./assets/icon.png" type="image/png" />
+  <link rel="stylesheet" href="./styles.css" />
+  <script defer src="./app.js"></script>
+</head>
+<body>
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="./index.html">
+        <span class="brand-mark" aria-hidden="true">
+          <svg width="12" height="12" viewBox="0 0 12 12" fill="none">
+            <rect x="1.5" y="2.5" width="6" height="7" rx="1.5" fill="currentColor"/>
+            <path d="M8.5 4.8L11 3.2v5.6L8.5 7.2V4.8z" fill="currentColor"/>
+          </svg>
+        </span>
+        <span>KoeStream</span>
+        <span class="brand-ver">v1.0.0</span>
+      </a>
+
+      <nav class="site-nav" aria-label="Primary">
+        <button class="menu-button" type="button" popovertarget="site-menu" popovertargetaction="toggle" aria-controls="site-menu">
+          <span data-i18n="nav.menu">Menu</span>
+        </button>
+        <ul id="site-menu" class="site-menu" popover="auto">
+          <li><a href="./index.html" aria-current="page" data-i18n="nav.product">Product</a></li>
+          <li><a href="./engineering.html" data-i18n="nav.engineering">Architecture &amp; Benchmarks</a></li>
+          <li><a href="#downloads" data-i18n="nav.downloads">Downloads</a></li>
+          <li><a href="https://github.com/flm33p/koestream#readme" target="_blank" rel="noopener noreferrer" data-i18n="nav.docs">Docs</a></li>
+        </ul>
+      </nav>
+
+      <div class="nav-actions">
+        <button id="lang-toggle" class="lang-toggle" type="button" aria-label="Switch language">ES / EN</button>
+        <a class="btn-nav-white" href="https://github.com/flm33p/koestream" target="_blank" rel="noopener noreferrer">GitHub</a>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <!-- Product Hero -->
+    <section class="hero">
+      <div class="container">
+        <div class="badge-row">
+          <span class="badge badge-violet">Rust 5-Crate Core</span>
+          <span class="badge badge-green">X25519 + ML-KEM-768</span>
+          <span class="badge badge-teal">WebRTC · RTSP 1.0/2.0 · SRT</span>
+          <span class="badge">MIT</span>
+        </div>
+
+        <div class="hero-top">
+          <h1 class="hero-title" data-i18n="hero.title">Your Android phone as a studio camera &amp; mic. Zero Dart latency.</h1>
+          <div class="hero-copy">
+            <p class="hero-sub" data-i18n="hero.sub">Powered by a 5-crate Rust core, hybrid post-quantum encryption (X25519 + ML-KEM-768), and native OS media pipelines across Windows, Linux, and Android.</p>
+            <div class="cta-group">
+              <a class="btn-primary" href="#downloads" data-i18n="hero.cta_dl">Download v1.0.0</a>
+              <a class="btn-ghost" href="./engineering.html" data-i18n="hero.cta_eng">Architecture &amp; Benchmarks →</a>
+            </div>
+          </div>
+        </div>
+
+        <!-- Interactive KoeStream Studio Console Frame -->
+        <div class="studio-frame">
+          <div class="studio-topbar">
+            <div class="studio-session">
+              <span class="live-dot" aria-hidden="true"></span>
+              <span data-i18n="studio.session">KoeStream Studio · Live Loopback Snapshot</span>
+              <span id="studio-uri" class="uri-pill">rtsps://192.168.1.42:8554/live</span>
+            </div>
+            <div class="segmented" role="tablist" aria-label="Streaming protocol preview">
+              <button type="button" class="seg-btn" role="tab" data-studio-proto="RTSP-TCP" aria-selected="true">RTSP-TCP</button>
+              <button type="button" class="seg-btn" role="tab" data-studio-proto="WebRTC" aria-selected="false">WebRTC</button>
+              <button type="button" class="seg-btn" role="tab" data-studio-proto="SRT" aria-selected="false">SRT</button>
+            </div>
+          </div>
+
+          <div class="studio-grid">
+            <div class="panel">
+              <p class="studio-label" data-i18n="studio.lbl_lat">TRANSPORT p50 / p99 (0% LOSS)</p>
+              <p id="studio-lat" class="studio-value">0.18 ms / 0.30 ms</p>
+              <p id="studio-rec" class="studio-meta">100.0% delivery · 5% loss: 100.0%</p>
+            </div>
+            <div class="panel">
+              <p class="studio-label" data-i18n="studio.lbl_cipher">CIPHER SUITE (ZERO-TRUST PQC)</p>
+              <p id="studio-cipher" class="studio-value-sm">TLS1.3-X25519MLKEM768 (Interleaved)</p>
+              <p class="studio-meta">KEM: 129.2 µs · AEAD: 670.7 MB/s</p>
+            </div>
+            <div class="panel">
+              <p class="studio-label" data-i18n="studio.lbl_native">NATIVE DATA-PLANE (0% DART GC)</p>
+              <p class="studio-value-sm">SIMD NV12→RGBA: 155.1 µs (22.91×)</p>
+              <p class="studio-meta">DirectShow / v4l2loopback · WASAPI / PipeWire</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Product Capabilities -->
+    <section class="section">
+      <div class="container">
+        <div class="section-header">
+          <div>
+            <p class="section-eyebrow" data-i18n="cap.eyebrow">PRODUCT CAPABILITIES</p>
+            <h2 class="section-title" data-i18n="cap.title">Built like a native media engine, designed to stay out of your way.</h2>
+          </div>
+        </div>
+
+        <div class="grid-3">
+          <article class="card feature-card">
+            <span class="badge badge-teal">Transport</span>
+            <h3 data-i18n="cap.c1_t">Three Real Protocols</h3>
+            <p data-i18n="cap.c1_d">WebRTC (str0m WHEP + DTLS-SRTP), RTSP 1.0/2.0 (UDP unicast, TCP interleaved, rtsps://), and SRT (srt-tokio + MPEG-TS) for OBS, VLC, FFmpeg, and KoeStream Desktop.</p>
+          </article>
+          <article class="card feature-card">
+            <span class="badge badge-green">Security</span>
+            <h3 data-i18n="cap.c2_t">Post-Quantum Zero-Trust</h3>
+            <p data-i18n="cap.c2_d">Hybrid X25519 + ML-KEM-768 key agreement, TLS 1.3 X25519MLKEM768, compact QR SHA-256 commitment, 6-digit SAS, and HMAC-SHA256 replay protection.</p>
+          </article>
+          <article class="card feature-card">
+            <span class="badge badge-violet">Native</span>
+            <h3 data-i18n="cap.c3_t">100% Native Pipelines</h3>
+            <p data-i18n="cap.c3_d">Android JNI DirectByteBuffer straight into Rust. Windows C++17 WMF + source-compiled MIT DirectShow filter + WASAPI. Linux VA-API/CPU + v4l2loopback + PipeWire.</p>
+          </article>
+          <article class="card feature-card">
+            <span class="badge">Discovery</span>
+            <h3 data-i18n="cap.c4_t">LAN Discovery &amp; USB ADB</h3>
+            <p data-i18n="cap.c4_d">mDNS (_koestream._tcp.local), UDP broadcast beacons, bounded subnet scanner for AP-isolated WiFi, plus 1-click USB adb forward tunnel.</p>
+          </article>
+          <article class="card feature-card">
+            <span class="badge badge-green">Transfer</span>
+            <h3 data-i18n="cap.c5_t">Always-On E2EE File Share</h3>
+            <p data-i18n="cap.c5_d">Chunked SHA-256-verified file and clipboard transfer stays pinned to TLS 1.3 PQC on port :8765 — even when media streams in Open mode.</p>
+          </article>
+          <article class="card feature-card">
+            <span class="badge">Android</span>
+            <h3 data-i18n="cap.c6_t">Mobile Power Resilience</h3>
+            <p data-i18n="cap.c6_d">ForegroundService wake/wifi locks paired with an OLED Black Curtain (#000000 at 0.01 brightness) keep Camera2 alive on strict Android 12–15 OEMs.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- Live GitHub Releases / Downloads -->
+    <section id="downloads" class="section">
+      <div class="container">
+        <div class="section-header">
+          <div>
+            <p class="section-eyebrow" data-i18n="dl.eyebrow">RELEASES &amp; DOWNLOADS</p>
+            <h2 class="section-title" data-i18n="dl.title">Ready for Windows, Linux, and Android.</h2>
+            <p class="section-desc" data-i18n="dl.desc">Assets are fetched live from GitHub Releases. Every release includes SHA256SUMS.txt.</p>
+          </div>
+          <div class="repo-stats">
+            <span class="stat-chip"><span data-i18n="dl.version">Version</span>: <strong id="stat-version">v1.0.0</strong></span>
+            <span class="stat-chip">★ <span data-i18n="dl.stars">Stars</span>: <strong id="stat-stars">—</strong></span>
+            <span class="stat-chip">↓ <span data-i18n="dl.downloads">Downloads</span>: <strong id="stat-downloads">—</strong></span>
+          </div>
+        </div>
+
+        <div class="grid-3">
+          <article class="card dl-card">
+            <div>
+              <span class="badge badge-green">Android</span>
+              <h3>Android APK</h3>
+              <p class="dl-meta" id="dl-android-meta">koestream-v1.0.0-android.apk</p>
+              <p class="section-desc" data-i18n="dl.android_d">Autonomous Camera2/MediaCodec server APK (API 24–35)</p>
+            </div>
+            <a id="dl-android" class="btn-white" href="https://github.com/flm33p/koestream/releases" target="_blank" rel="noopener noreferrer" data-i18n="dl.btn_view">View Releases on GitHub</a>
+          </article>
+
+          <article class="card dl-card">
+            <div>
+              <span class="badge badge-teal">Windows</span>
+              <h3>Windows x64</h3>
+              <p class="dl-meta" id="dl-windows-meta">koestream-v1.0.0-windows-x64.zip</p>
+              <p class="section-desc" data-i18n="dl.win_d">Portable Windows x64 ZIP (no admin required, HKCU DirectShow)</p>
+            </div>
+            <a id="dl-windows" class="btn-white" href="https://github.com/flm33p/koestream/releases" target="_blank" rel="noopener noreferrer" data-i18n="dl.btn_view">View Releases on GitHub</a>
+          </article>
+
+          <article class="card dl-card">
+            <div>
+              <span class="badge badge-violet">Linux</span>
+              <h3>Linux x64</h3>
+              <p class="dl-meta" id="dl-linux-meta">koestream-v1.0.0-linux-x64.tar.gz</p>
+              <p class="section-desc" data-i18n="dl.lin_d">Portable Linux x64 tar.gz (VA-API/v4l2loopback/PipeWire)</p>
+            </div>
+            <a id="dl-linux" class="btn-white" href="https://github.com/flm33p/koestream/releases" target="_blank" rel="noopener noreferrer" data-i18n="dl.btn_view">View Releases on GitHub</a>
+          </article>
+        </div>
+
+        <p id="dl-status" class="dl-status">https://github.com/flm33p/koestream/releases</p>
+      </div>
+    </section>
+
+    <!-- Teaser CTA to Engineering Subpage -->
+    <section class="section">
+      <div class="container">
+        <div class="card eng-band">
+          <div>
+            <p class="section-eyebrow" data-i18n="eng_cta.eyebrow">UNDER THE HOOD</p>
+            <h2 class="section-title" data-i18n="eng_cta.title">Inspect the architecture diagram and live benchmark telemetry.</h2>
+            <p class="section-desc" data-i18n="eng_cta.desc">Explore the interactive SVG data-plane diagram, filter 24 real loopback scenarios by packet loss (0% / 2% / 5%), and review every microbenchmark measured by koestream-bench.</p>
+            <div class="cta-group" style="margin-block-start: 1.5rem;">
+              <a class="btn-ghost" href="./engineering.html" data-i18n="eng_cta.btn">Open Engineering Page →</a>
+            </div>
+          </div>
+          <div class="grid-2">
+            <div class="mini-kpi">
+              <strong>22.91×</strong>
+              <span>SIMD NV12→RGBA</span>
+            </div>
+            <div class="mini-kpi">
+              <strong>129.2 µs</strong>
+              <span>X25519 + ML-KEM-768</span>
+            </div>
+            <div class="mini-kpi">
+              <strong>670.7 MB/s</strong>
+              <span>ChaCha20-Poly1305</span>
+            </div>
+            <div class="mini-kpi">
+              <strong>0.18 ms</strong>
+              <span>RTSP-TCP PQC p50</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <span data-i18n="footer.license">MIT License · Copyright (c) 2026 flm33p</span>
+      <div class="footer-links">
+        <a href="./engineering.html" data-i18n="nav.engineering">Architecture &amp; Benchmarks</a>
+        <a href="https://github.com/flm33p/koestream/blob/main/docs/en/SECURITY_AND_CRYPTO.md" target="_blank" rel="noopener noreferrer">Security PQC</a>
+        <a href="https://github.com/flm33p/koestream/blob/main/docs/en/adr/README.md" target="_blank" rel="noopener noreferrer">ADRs</a>
+        <a href="https://github.com/flm33p/koestream/blob/main/THIRD_PARTY_LICENSES.md" target="_blank" rel="noopener noreferrer">Third-Party Licenses</a>
+        <a href="https://github.com/flm33p/koestream" target="_blank" rel="noopener noreferrer">GitHub</a>
+      </div>
+    </div>
+  </footer>
+</body>
+</html>

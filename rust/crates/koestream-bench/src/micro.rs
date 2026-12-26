@@ -9,7 +9,7 @@ use koestream_crypto::{
     MIN_PACKET_LEN,
 };
 use koestream_media::{
-    nv12_to_rgba_scalar, nv12_to_rgba_simd, AudioConfig, AudioCodec, Av1Packetizer,
+    nv12_to_rgba_scalar, nv12_to_rgba_simd, AudioCodec, AudioConfig, Av1Packetizer,
     EncodedVideoFrame, H264Packetizer, H265Packetizer, MpegTsDemuxer, MpegTsMuxer,
     OpusDecoderWrapper, OpusEncoderWrapper, RtpPacketizer, VideoCodec,
 };
@@ -117,7 +117,9 @@ pub fn run_microbenchmarks() -> Vec<MicroBenchResult> {
                 black_box(ctx),
             )
             .expect("hybrid handshake init");
-            let bob_keys = bob.complete_hybrid_handshake(&init, ctx).expect("hybrid complete");
+            let bob_keys = bob
+                .complete_hybrid_handshake(&init, ctx)
+                .expect("hybrid complete");
             black_box((alice_keys.master_key, bob_keys.master_key));
         },
     ));

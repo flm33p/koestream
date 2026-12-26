@@ -80,7 +80,10 @@ async fn main() {
             .to_json_pretty()
             .and_then(|j| write_file_with_parents(json_path, &j))
         {
-            Ok(()) => eprintln!("[koestream-bench] Wrote JSON report: {}", json_path.display()),
+            Ok(()) => eprintln!(
+                "[koestream-bench] Wrote JSON report: {}",
+                json_path.display()
+            ),
             Err(e) => {
                 eprintln!("error: {e}");
                 std::process::exit(1);

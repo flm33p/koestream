@@ -2,84 +2,147 @@
 
 🌐 **Idioma / Language:** [**🇪🇸 Español**](README.es.md) | [**🇬🇧 English**](README.md)
 
-![Versión](https://img.shields.io/badge/version-2.2.0-00D2FF?style=flat-square)
-![Plataformas](https://img.shields.io/badge/plataformas-Windows%20%7C%20Linux%20%7C%20Android-10B981?style=flat-square)
-![Stack](https://img.shields.io/badge/stack-Flutter%20%2B%20Kotlin%20%2B%20C%2B%2B%20FFI-12141C?style=flat-square)
-![Seguridad](https://img.shields.io/badge/seguridad-Zero--Trust%20X25519%20%2B%20ChaCha20--Poly1305-10B981?style=flat-square)
+[![CI](https://github.com/flm33p/koestream/actions/workflows/ci.yml/badge.svg)](https://github.com/flm33p/koestream/actions/workflows/ci.yml)
+[![Pages](https://github.com/flm33p/koestream/actions/workflows/pages.yml/badge.svg)](https://flm33p.github.io/koestream/)
+[![License: MIT](https://img.shields.io/badge/license-MIT-e4f222?style=flat-square&labelColor=0f1011)](LICENSE)
+![Version](https://img.shields.io/badge/version-1.0.0-d0d6e0?style=flat-square&labelColor=0f1011)
+![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20Linux%20%7C%20Android-27a644?style=flat-square&labelColor=0f1011)
 
-**KoeStream** es una plataforma multiplataforma de cámara y micrófono virtual de latencia ultrabaja para **Windows, Linux y Android**. Convierte cualquier teléfono Android en una webcam y micrófono profesional por WiFi o cable USB **sin depender de ADB en modo inalámbrico**, con **vinculación criptográfica previa (Zero-Trust)** y **selector multi-protocolo**.
+**KoeStream** convierte un teléfono Android en una cámara y micrófono virtual de estudio inalámbrica o por USB para **Windows** y **Linux**, construida sobre un **core en Rust de 5 crates**, **criptografía híbrida post-cuántica (`X25519 + ML-KEM-768`)**, un **plano de datos 100% nativo** (sin GC de Dart en el hot path) y **tres protocolos reales** (WebRTC, RTSP 1.0/2.0 y SRT).
 
----
-
-## ✨ Puntos Clave de Ingeniería
-
-- **Servidor Autónomo en Android (Cero ADB en WiFi)**: Pulsa *"Abrir Servidor"* en la app Android para emitir vídeo y audio por hardware (`Camera2`/`MediaCodec` + `AudioRecord`) mediante un `ForegroundService` con `PARTIAL_WAKE_LOCK` y `WIFI_MODE_FULL_LOW_LATENCY`.
-- **Selector Multi-Protocolo**:
-  - **WebRTC (`DTLS-SRTP`)**: Bitrate adaptativo, recuperación de paquetes (`NACK/PLI`) y baja latencia para WiFi inestable.
-  - **RTSP 2.0 (`RFC 7826` + `RFC 3550`)**: Streaming TCP/RTP intercalado para redes LAN, túneles USB y clientes RTSP compatibles.
-  - **SRT (`Secure Reliable Transport`)**: Calidad constante nivel broadcast con recuperación ARQ y entrada directa en **OBS Studio** (`srt://IP:8765`).
-- **Seguridad Zero-Trust y Cifrado Punto a Punto (E2EE)**:
-  - **Vinculación Mutua (`X25519 ECDH` + `HKDF-SHA256`)**: Vincula tu PC una sola vez escaneando el **código QR del PC** o verificando el código SAS de 6 dígitos (`849-201`). Cualquier dispositivo desconocido en la misma WiFi es rechazado automáticamente (`403 Forbidden`) mediante retos **HMAC-SHA256**.
-  - **Cifrado en Tiempo Real**: Cifra los fotogramas y el audio con **`ChaCha20-Poly1305` AEAD** (`<0.3 ms` de sobrecarga), `DTLS-SRTP` (WebRTC) o `AES-256` (SRT).
-- **Descubrimiento de Red en 3 Capas**:
-  1. **mDNS / Zeroconf (`_koestream._tcp.local`)**
-  2. **Latidos UDP Broadcast (Puerto `8766`)**
-  3. **Escáner Asíncrono de Subred por Puerto (Puerto `8765`)** — actualiza en vivo la lista de dispositivos en `<1.5s` incluso cuando el router bloquea tráfico multicast.
-- **Cámara Virtual por FFI Directo y Audio Virtual sin Eco**:
-  - **Vídeo**: Inyección directa en memoria compartida C++ FFI priorizando instalaciones existentes de **OBS Virtual Camera** en Windows, **UnityCapture (`KoeStream Camera`)** como alternativa ligera y **`v4l2loopback` (`/dev/videoX`)** en Linux. Incluye **Frame Keep-Alive a 30 FPS** para que Discord/Zoom/OBS no pierdan la cámara ante microcortes.
-  - **Audio**: Ruteo directo **WASAPI** hacia `CABLE Input (VB-CABLE)` o `Steam Streaming Microphone` en Windows (cero eco en altavoces y cero hacks del registro) y creación dinámica de micrófono virtual nativo (`KoeStream Virtual Mic`) con **PipeWire/PulseAudio** en Linux.
-- **Modo Directo por Cable USB**: Conecta el **Servidor KoeStream sobre USB (`adb forward tcp:8765`)** para transmisión de latencia ultrabaja con 0ms de fluctuación WiFi.
-- **Cortina Negra OLED (`#000000` + Brillo `0.01`)**: Evita que Android 12–15 corte el acceso a `Camera2` al bloquear el teléfono mientras apaga físicamente los píxeles de pantallas AMOLED (`0 mW`).
+- **Web pública:** [flm33p.github.io/koestream](https://flm33p.github.io/koestream/)
+- **Arquitectura y Benchmarks interactivos:** [flm33p.github.io/koestream/engineering.html](https://flm33p.github.io/koestream/engineering.html)
+- **Releases:** [github.com/flm33p/koestream/releases](https://github.com/flm33p/koestream/releases)
 
 ---
 
-## 📚 Documentación Técnica y Suite de Portfolio
+## ✨ Aspectos Clave de Ingeniería
+
+- **Core en Rust de 5 Crates (`rust/crates/*`)**: `koestream-crypto`, `koestream-media`, `koestream-transport`, `koestream-ffi` (`flutter_rust_bridge` v2) y `koestream-bench`.
+- **Plano de Datos 100% Nativo (Sin GC de Dart en el hot path)**:
+  - **Android**: `Camera2` + `MediaCodec` (H.264/H.265/AV1) + `AudioRecord` (48 kHz) envían frames mediante JNI `DirectByteBuffer` directamente a Rust.
+  - **Windows**: Decodificador Media Foundation + conversión SIMD NV12→RGBA (`yuvutils-rs`) + filtro DirectShow compilado desde código fuente bajo MIT (`native/virtual_cam/filter/`, registro en `HKEY_CURRENT_USER` sin permisos de administrador) + enrutamiento de micrófono virtual WASAPI.
+  - **Linux**: `libavcodec`/`libswscale` (VA-API/fallback CPU vía `libloading` en runtime) + `v4l2loopback` (`/dev/videoX`) + micrófono virtual PipeWire/PulseAudio.
+- **Seguridad Zero-Trust Post-Cuántica (`koestream-crypto`)**:
+  - **Acuerdo de claves**: `X25519 + ML-KEM-768` (NIST FIPS 203) combinado con `HKDF-SHA256` y **TLS 1.3 `X25519MLKEM768`** (`rustls` + `aws-lc-rs`).
+  - **Vinculación mutua y defensa anti-replay**: QR compacto (clave `X25519` de 32 B + compromiso SHA-256 de 32 B de la clave `ML-KEM-768` de 1.184 B) o verificación SAS de 6 dígitos, validado mediante desafío-respuesta `HMAC-SHA256` con caché de 1.024 nonces.
+  - **Cifrado de medios y archivos**: AEAD `ChaCha20-Poly1305` (RFC 8439) para streaming y **TLS 1.3 PQC siempre activo** para control, pairing y transferencia de archivos/portapapeles en el puerto `:8765` (aislado del modo Abierto).
+  - **Persistencia en almacén del SO**: Android Keystore, Windows DPAPI y Linux Secret Service (`keyring`).
+- **Motor Multi-Protocolo Real (`koestream-transport`)**:
+  - **WebRTC** (`str0m` sans-I/O, ICE + DTLS-SRTP, NACK/RTX, servidor WHEP en modo Abierto, PQC + AEAD estilo SFrame en modo Zero-Trust).
+  - **RTSP 1.0 / 2.0** (RFC 2326 / RFC 7826, UDP unicast, TCP interleaved `$`, `rtsps://` sobre TLS 1.3 PQC y transporte automático por túnel USB ADB).
+  - **SRT** (listener `srt-tokio` + mux/demux MPEG-TS ISO/IEC 13818-1, TSBPD + ARQ NAK + `TLPKTDROP`).
+- **Descubrimiento Triple Capa y UI Flutter Modular**:
+  - mDNS (`_koestream._tcp.local`), beacons UDP broadcast (`:8766`), escáner de subred acotado (`:8765`) y gestor USB `adb forward`.
+  - UI modular en `lib/features/{devices,av_monitor,file_share,settings,mobile_server}` con i18n EN/ES, system tray, atajos personalizables y Cortina Negra OLED.
+
+---
+
+## 📐 Arquitectura del Sistema
+
+```mermaid
+flowchart LR
+    subgraph Android ["Emisor Android (Kotlin + JNI)"]
+        Cam["Camera2 + MediaCodec\nH.264 / H.265 / AV1"]
+        Mic["AudioRecord 48 kHz\nNS / AEC"]
+    end
+
+    subgraph Rust ["Workspace Rust 5 Crates (rust/crates/*)"]
+        Media["koestream-media\nOpus · PCM · RTP · MPEG-TS · SIMD"]
+        Crypto["koestream-crypto\nX25519 + ML-KEM-768 · TLS 1.3 PQC · AEAD"]
+        Trans["koestream-transport\nWebRTC (str0m) · RTSP 1.0/2.0 · SRT"]
+        Ffi["koestream-ffi\nFRB v2 (Control + Telemetría 4 Hz)"]
+    end
+
+    subgraph Desktop ["Receptor Desktop (Windows y Linux)"]
+        Win["Windows: WMF + Filtro DirectShow\n(HKCU, MIT) + WASAPI"]
+        Lin["Linux: libavcodec (VA-API/CPU)\nv4l2loopback + PipeWire/PulseAudio"]
+    end
+
+    Cam -->|"JNI DirectByteBuffer"| Media
+    Mic -->|"JNI DirectByteBuffer"| Media
+    Media --> Crypto --> Trans
+    Trans --> Win
+    Trans --> Lin
+    Ffi -.->|"Solo control / preview"| Desktop
+```
+
+---
+
+## 📊 Resumen de Benchmarks Medidos
+
+Fuente: [`docs/benchmarks/latest.md`](docs/benchmarks/latest.md) | [`docs/benchmarks/latest.json`](docs/benchmarks/latest.json) (`windows/x86_64`, 16 CPUs lógicas, 120 fotogramas/escenario @ 30 FPS, `15.360 B`/fotograma, UTC `2026-12-26T12:08:36Z`).
+
+### Microbenchmarks
+
+| Benchmark | Media (µs) | Rendimiento | Notas |
+| :--- | :---: | :---: | :--- |
+| `color/nv12_to_rgba_1080p_simd` | `155.11` | `50,996.5 MB/s` | **22.91× más rápido** que escalar (`3,553.92 µs`) |
+| `handshake/hybrid_x25519_mlkem768` | `129.18` | `7,741 ops/s` | Línea base solo `X25519`: `63.97 µs` |
+| `tls/tls13_pqc_x25519mlkem768_handshake` | `341.31` | `2,930 ops/s` | Handshake TLS 1.3 PQC completo |
+| `aead/chacha20poly1305_1080p_50kb` | `72.80` | `670.7 MB/s` | 720p (15 KB): `22.47 µs` (`651.8 MB/s`) |
+| `auth/hmac_sha256_challenge_sign_verify` | `0.39` | `2,586,318 ops/s` | Verificación en tiempo constante |
+| `opus/encode_decode_20ms_48khz` | `55.50` | `18,019 ops/s` | `opus-pure` (Rust puro, MIT) |
+
+### Resumen E2E en Loopback (Modo Zero-Trust PQC)
+
+| Protocolo | 0% Pérdida (p50 / Entrega) | 2% Pérdida (p50 / Entrega) | 5% Pérdida (p50 / p99 / Entrega) |
+| :--- | :---: | :---: | :---: |
+| **RTSP-TCP** | `0.18 ms` / `100.0%` | `3.51 ms` / `100.0%` | `7.04 ms` / `26.79 ms` / `100.0%` |
+| **RTSP-UDP** | `0.22 ms` / `100.0%` | `3.46 ms` / `75.0%` | `6.79 ms` / `7.06 ms` / `48.3%` |
+| **WebRTC** | `0.32 ms` / `100.0%` | `3.60 ms` / `100.0%` | `156.94 ms` / `452.39 ms` / `99.2%` |
+| **SRT** (`40 ms` TSBPD) | `46.80 ms` / `100.0%` | `46.19 ms` / `100.0%` | `44.98 ms` / `59.41 ms` / `99.2%` |
+
+> Matriz completa de 24 escenarios (Abierto vs. Zero-Trust PQC) y metodología: [**docs/es/PROTOCOLS_AND_BENCHMARKS.md**](docs/es/PROTOCOLS_AND_BENCHMARKS.md).
+
+---
+
+## 📚 Documentación
 
 | Documento | 🇪🇸 Español | 🇬🇧 English |
 | :--- | :---: | :---: |
-| **Arquitectura del Sistema y Pipeline FFI** | [docs/es/ARCHITECTURE.md](docs/es/ARCHITECTURE.md) | [docs/en/ARCHITECTURE.md](docs/en/ARCHITECTURE.md) |
-| **Seguridad Zero-Trust y Criptografía** | [docs/es/SECURITY_AND_CRYPTO.md](docs/es/SECURITY_AND_CRYPTO.md) | [docs/en/SECURITY_AND_CRYPTO.md](docs/en/SECURITY_AND_CRYPTO.md) |
-| **Comparativa de Protocolos y Benchmarks** | [docs/es/PROTOCOLS_AND_BENCHMARKS.md](docs/es/PROTOCOLS_AND_BENCHMARKS.md) | [docs/en/PROTOCOLS_AND_BENCHMARKS.md](docs/en/PROTOCOLS_AND_BENCHMARKS.md) |
-| **Caso de Estudio de Ingeniería (STAR)** | [docs/es/PORTFOLIO_CASE_STUDY.md](docs/es/PORTFOLIO_CASE_STUDY.md) | [docs/en/PORTFOLIO_CASE_STUDY.md](docs/en/PORTFOLIO_CASE_STUDY.md) |
-| **Decisiones de Arquitectura (ADRs)** | [docs/es/adr/](docs/es/adr/) | [docs/en/adr/](docs/en/adr/) |
+| **Arquitectura del Sistema** | [docs/es/ARCHITECTURE.md](docs/es/ARCHITECTURE.md) | [docs/en/ARCHITECTURE.md](docs/en/ARCHITECTURE.md) |
+| **Seguridad Zero-Trust y PQC** | [docs/es/SECURITY_AND_CRYPTO.md](docs/es/SECURITY_AND_CRYPTO.md) | [docs/en/SECURITY_AND_CRYPTO.md](docs/en/SECURITY_AND_CRYPTO.md) |
+| **Protocolos y Benchmarks** | [docs/es/PROTOCOLS_AND_BENCHMARKS.md](docs/es/PROTOCOLS_AND_BENCHMARKS.md) | [docs/en/PROTOCOLS_AND_BENCHMARKS.md](docs/en/PROTOCOLS_AND_BENCHMARKS.md) |
+| **Caso de Estudio de Portafolio (STAR)** | [docs/es/PORTFOLIO_CASE_STUDY.md](docs/es/PORTFOLIO_CASE_STUDY.md) | [docs/en/PORTFOLIO_CASE_STUDY.md](docs/en/PORTFOLIO_CASE_STUDY.md) |
+| **Decisiones de Arquitectura (ADRs)** | [docs/es/adr/](docs/es/adr/README.md) | [docs/en/adr/](docs/en/adr/README.md) |
 
 ---
 
-## 🚀 Inicio Rápido y Automatización de Releases en GitHub
+## 🚀 Inicio Rápido
 
 ```bash
-# 1. Instalar dependencias y ejecutar suite de tests
+# 1. Verificar el workspace de Rust (5 crates)
+cargo fmt --manifest-path rust/Cargo.toml --all -- --check
+cargo clippy --manifest-path rust/Cargo.toml --workspace --all-targets -- -D warnings
+cargo test --manifest-path rust/Cargo.toml --workspace
+
+# 2. Verificar la UI Flutter y ejecutar pruebas
 flutter pub get
+flutter analyze
 flutter test
 
-# 2. Ejecutar en desarrollo (Windows, Linux o Android)
-flutter run -d windows    # Cliente de escritorio Windows
-flutter run -d linux      # Cliente de escritorio Linux
-flutter run -d android    # Servidor de streaming Android
+# 3. Ejecutar en modo desarrollo
+flutter run -d windows    # Cliente Desktop Windows
+flutter run -d linux      # Cliente Desktop Linux
+flutter run -d android    # Servidor de Streaming Android
 
-# 3. Compilación unificada de Releases con release.py (Windows, Android, Linux)
-# Compilar todo según el sistema anfitrión (+ Android APK):
-python scripts/release.py --only-build
+# 4. Reproducir benchmarks (genera tablas JSON + Markdown)
+cargo run --release --manifest-path rust/Cargo.toml -p koestream-bench -- --all
 
-# O compilar por plataforma específica:
-python scripts/release.py --only-build --platform windows  # ZIP portable (x64)
-python scripts/release.py --only-build --platform android  # APK autónomo de servidor
-python scripts/release.py --only-build --platform linux    # tar.gz portable (x64) con permisos chmod
-python scripts/release.py --only-build --platform all      # Compila todas las plataformas
+# 5. Compilar y empaquetar artefactos (Windows / Linux / Android)
+python scripts/release.py --only-build --platform windows
+python scripts/release.py --only-build --platform android
+python scripts/release.py --only-build --platform linux
 
-# 4. Automatización y Publicación de Releases en GitHub (Cero Carga / Raspberry Pi)
-# Modo simulación (Dry-Run):
+# 6. Publicar un Release en GitHub (API REST con GITHUB_TOKEN o fallback a `gh` CLI)
 python scripts/release.py --dry-run --bump minor
-
-# Publicación oficial en GitHub (actualiza CHANGELOG.md, version, tag git y sube binarios a la API):
-# Windows (PowerShell):
-$env:GITHUB_TOKEN = "tu_personal_access_token"
-python scripts/release.py --bump minor  # o: --bump patch / --version 2.1.0
-
-# Linux (Bash):
-export GITHUB_TOKEN="tu_personal_access_token"
-python3 scripts/release.py --bump minor
-
-# 5. Activar Git Hooks de Conventional Commits (opcional)
-python scripts/setup_git_hooks.py
+python scripts/release.py --bump minor
 ```
+
+---
+
+## ⚖️ Licencia
+
+Publicado bajo la [Licencia MIT](LICENSE) (`Copyright (c) 2026 flm33p`).
+Las atribuciones de crates, paquetes y compatibilidad de protocolo (incluido el aviso MIT para el filtro DirectShow compatible con UnityCapture) están en [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).

@@ -2,112 +2,147 @@
 
 🌐 **Language / Idioma:** [**🇬🇧 English**](README.md) | [**🇪🇸 Español**](README.es.md)
 
-![Version](https://img.shields.io/badge/version-2.2.0-00D2FF?style=flat-square)
-![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20Linux%20%7C%20Android-10B981?style=flat-square)
-![Stack](https://img.shields.io/badge/stack-Flutter%20%2B%20Kotlin%20%2B%20C%2B%2B%20FFI-12141C?style=flat-square)
-![Security](https://img.shields.io/badge/security-Zero--Trust%20X25519%20%2B%20ChaCha20--Poly1305-10B981?style=flat-square)
+[![CI](https://github.com/flm33p/koestream/actions/workflows/ci.yml/badge.svg)](https://github.com/flm33p/koestream/actions/workflows/ci.yml)
+[![Pages](https://github.com/flm33p/koestream/actions/workflows/pages.yml/badge.svg)](https://flm33p.github.io/koestream/)
+[![License: MIT](https://img.shields.io/badge/license-MIT-e4f222?style=flat-square&labelColor=0f1011)](LICENSE)
+![Version](https://img.shields.io/badge/version-1.0.0-d0d6e0?style=flat-square&labelColor=0f1011)
+![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20Linux%20%7C%20Android-27a644?style=flat-square&labelColor=0f1011)
 
-**KoeStream** is a cross-platform, ultra-low-latency camera and microphone streaming suite for **Windows, Linux, and Android**. It transforms any Android smartphone into a studio-grade wireless or USB virtual webcam and microphone with **zero ADB dependencies over WiFi**, **mutual cryptographic pairing (Zero-Trust)**, and **multi-protocol transport**.
+**KoeStream** turns an Android phone into a studio-grade wireless or USB virtual camera and microphone for **Windows** and **Linux** — engineered around a **5-crate Rust core**, **hybrid post-quantum cryptography (`X25519 + ML-KEM-768`)**, a **100% native media data-plane** (zero Dart GC in the hot path), and **three real streaming protocols** (WebRTC, RTSP 1.0/2.0, SRT).
 
----
-
-## ✨ Key Engineering Highlights
-
-- **Autonomous Android Streaming Server (Zero WiFi ADB)**: Tap *"Start Server"* on the Android app to broadcast camera and audio using hardware `Camera2` / `MediaCodec` and `AudioRecord` inside a high-priority `ForegroundService` (`PARTIAL_WAKE_LOCK` + `WIFI_MODE_FULL_LOW_LATENCY`).
-- **Multi-Protocol Transport Selector**:
-  - **WebRTC (`DTLS-SRTP`)**: Adaptive bitrate, packet-loss recovery (`NACK/PLI`), and low latency for unstable WiFi.
-  - **RTSP 2.0 (`RFC 7826` + `RFC 3550`)**: Interleaved TCP/RTP streaming for LAN setups, USB tunnels, and compatible RTSP clients.
-  - **SRT (`Secure Reliable Transport`)**: Constant-quality broadcast transport with ARQ recovery and direct ingest into **OBS Studio** (`srt://IP:8765`).
-- **Zero-Trust Security & End-to-End Encryption (E2EE)**:
-  - **Mutual Pairing (`X25519 ECDH` + `HKDF-SHA256`)**: Pair once via **PC QR Code** or **6-digit SAS verification** (`849-201`). Trusted computers are stored in Android Keystore; unknown devices on shared WiFi networks are rejected with `403 Forbidden` via **HMAC-SHA256 Challenge-Response**.
-  - **Real-Time Packet Encryption**: Encrypts raw media frames with **`ChaCha20-Poly1305` AEAD** (`<0.3 ms` overhead), `DTLS-SRTP` (WebRTC), or `AES-256` (SRT).
-- **Triple-Layer Network Discovery**:
-  1. **mDNS / Zeroconf (`_koestream._tcp.local`)**
-  2. **UDP Broadcast Beacons (Port `8766`)**
-  3. **Asynchronous Subnet Port Scanner (Port `8765`)** — finds active devices in `<1.5s` even when router AP isolation blocks multicast.
-- **Direct FFI Virtual Camera & Echo-Free Virtual Audio**:
-  - **Video**: C++ FFI shared-memory injection prioritizing existing **OBS Virtual Camera** installations on Windows, **UnityCapture (`KoeStream Camera`)** fallback, and **`v4l2loopback` (`/dev/videoX`)** on Linux. Includes a **30 FPS Keep-Alive Frame** generator so Zoom/Discord/OBS never drop the webcam during micro-cuts.
-  - **Audio**: Direct **WASAPI** endpoint routing to `CABLE Input (VB-CABLE)` or `Steam Streaming Microphone` on Windows (zero speaker echo, zero registry hacks), and dynamic **PipeWire/PulseAudio** virtual microphone creation (`KoeStream Virtual Mic`) on Linux.
-- **Direct USB Cable Mode**: Connects the **KoeStream Server over USB (`adb forward tcp:8765`)** for ultra-low latency streaming with 0ms WiFi jitter.
-- **OLED Black Curtain (`#000000` + `0.01` Brightness)**: Keeps `Camera2` alive on strict Android 12–15 OEMs (Xiaomi HyperOS, Samsung OneUI, Pixel) while consuming `0 mW` of AMOLED display power.
+- **Live Website:** [flm33p.github.io/koestream](https://flm33p.github.io/koestream/)
+- **Interactive Architecture & Benchmarks:** [flm33p.github.io/koestream/engineering.html](https://flm33p.github.io/koestream/engineering.html)
+- **Releases:** [github.com/flm33p/koestream/releases](https://github.com/flm33p/koestream/releases)
 
 ---
 
-## 📐 System Architecture Overview
+## ✨ Engineering Highlights
+
+- **Rust 5-Crate Core (`rust/crates/*`)**: `koestream-crypto`, `koestream-media`, `koestream-transport`, `koestream-ffi` (`flutter_rust_bridge` v2), and `koestream-bench`.
+- **Zero-Dart-GC Native Data-Plane**:
+  - **Android**: `Camera2` + `MediaCodec` (H.264/H.265/AV1) + `AudioRecord` (48 kHz) push frames over JNI `DirectByteBuffer` straight into Rust.
+  - **Windows**: Media Foundation decoder + SIMD NV12→RGBA (`yuvutils-rs`) + source-compiled MIT DirectShow virtual camera filter (`native/virtual_cam/filter/`, `HKEY_CURRENT_USER` registration, no admin required) + WASAPI virtual microphone routing.
+  - **Linux**: `libavcodec`/`libswscale` (VA-API/CPU fallback via runtime `libloading`) + `v4l2loopback` (`/dev/videoX`) + PipeWire/PulseAudio virtual microphone.
+- **Hybrid Post-Quantum Zero-Trust Security (`koestream-crypto`)**:
+  - **Key Agreement**: `X25519 + ML-KEM-768` (NIST FIPS 203) combined via `HKDF-SHA256`, plus **TLS 1.3 `X25519MLKEM768`** (`rustls` + `aws-lc-rs`).
+  - **Mutual Pairing & Replay Defense**: Compact QR pairing (32-byte `X25519` key + 32-byte SHA-256 commitment to the 1,184-byte `ML-KEM-768` key) or 6-digit SAS verification, enforced by `HMAC-SHA256` challenge-response with a 1,024-nonce replay cache.
+  - **Media & File Encryption**: `ChaCha20-Poly1305` AEAD (RFC 8439) for media frames, and **always-on TLS 1.3 PQC** for control/pairing/chunked file & clipboard transfer on port `:8765` (isolated from Open-mode media streaming).
+  - **OS Keystore Persistence**: Android Keystore, Windows DPAPI, and Linux Secret Service (`keyring`).
+- **Real 3-Protocol Engine (`koestream-transport`)**:
+  - **WebRTC** (`str0m` sans-I/O, ICE + DTLS-SRTP, NACK/RTX, WHEP pull server in Open mode, PQC + SFrame-style AEAD in Zero-Trust mode).
+  - **RTSP 1.0 / 2.0** (RFC 2326 / RFC 7826, UDP unicast, TCP interleaved `$`, `rtsps://` over TLS 1.3 PQC, automatic USB ADB tunnel transport).
+  - **SRT** (`srt-tokio` listener + ISO/IEC 13818-1 MPEG-TS mux/demux, TSBPD + ARQ NAK + `TLPKTDROP`).
+- **Triple-Layer Discovery & Modular Flutter UI**:
+  - mDNS (`_koestream._tcp.local`), UDP broadcast beacons (`:8766`), bounded async subnet port scanner (`:8765`), and USB `adb forward` manager.
+  - Modular UI under `lib/features/{devices,av_monitor,file_share,settings,mobile_server}` with EN/ES i18n, system tray, custom hotkeys, and OLED Black Curtain.
+
+---
+
+## 📐 System Architecture
 
 ```mermaid
 flowchart LR
-    subgraph Android ["📱 KoeStream Android Server"]
-        Cam["Camera2 + AudioRecord\n(Hardware MediaCodec)"]
-        Oled["OLED Black Curtain\n+ WakeLock / WifiLock"]
-        CipherA["Zero-Trust Engine\n(X25519 + ChaCha20-Poly1305)"]
+    subgraph Android ["Android Sender (Kotlin + JNI)"]
+        Cam["Camera2 + MediaCodec\nH.264 / H.265 / AV1"]
+        Mic["AudioRecord 48 kHz\nNS / AEC"]
     end
 
-    subgraph Transport ["🌐 Multi-Protocol Transport (WiFi / USB Tunnel)"]
-        Proto["WebRTC | RTSP 2.0 | SRT"]
-        Disc["mDNS + UDP Beacon + Async Subnet Port Scanner"]
+    subgraph Rust ["Rust 5-Crate Workspace (rust/crates/*)"]
+        Media["koestream-media\nOpus · PCM · RTP · MPEG-TS · SIMD"]
+        Crypto["koestream-crypto\nX25519 + ML-KEM-768 · TLS 1.3 PQC · AEAD"]
+        Trans["koestream-transport\nWebRTC (str0m) · RTSP 1.0/2.0 · SRT"]
+        Ffi["koestream-ffi\nFRB v2 (Control + 4 Hz Telemetry)"]
     end
 
-    subgraph Desktop ["💻 KoeStream Desktop Studio (Windows & Linux)"]
-        CipherB["Peer Auth & Frame Decryptor\n+ 30 FPS Keep-Alive Buffer"]
-        VCam["C++ FFI Shared Memory\n(OBS VirtualCam / UnityCapture / v4l2loopback)"]
-        VAudio["Direct Audio Router\n(Windows WASAPI Cable / Linux PipeWire Mic)"]
+    subgraph Desktop ["Desktop Receiver (Windows & Linux)"]
+        Win["Windows: WMF + DirectShow Filter\n(HKCU, MIT) + WASAPI"]
+        Lin["Linux: libavcodec (VA-API/CPU)\nv4l2loopback + PipeWire/PulseAudio"]
     end
 
-    Cam --> CipherA --> Proto --> CipherB
-    CipherB --> VCam
-    CipherB --> VAudio
+    Cam -->|"JNI DirectByteBuffer"| Media
+    Mic -->|"JNI DirectByteBuffer"| Media
+    Media --> Crypto --> Trans
+    Trans --> Win
+    Trans --> Lin
+    Ffi -.->|"Control / Preview only"| Desktop
 ```
 
 ---
 
-## 📚 Technical Documentation & Portfolio Suite
+## 📊 Measured Benchmark Highlights
 
-| Document | 🇬🇧 English | 🇪🇸 Español |
-| :--- | :---: | :---: |
-| **System Architecture & FFI Pipeline** | [docs/en/ARCHITECTURE.md](docs/en/ARCHITECTURE.md) | [docs/es/ARCHITECTURE.md](docs/es/ARCHITECTURE.md) |
-| **Zero-Trust Security & Cryptography** | [docs/en/SECURITY_AND_CRYPTO.md](docs/en/SECURITY_AND_CRYPTO.md) | [docs/es/SECURITY_AND_CRYPTO.md](docs/es/SECURITY_AND_CRYPTO.md) |
-| **Streaming Protocols & Benchmarks** | [docs/en/PROTOCOLS_AND_BENCHMARKS.md](docs/en/PROTOCOLS_AND_BENCHMARKS.md) | [docs/es/PROTOCOLS_AND_BENCHMARKS.md](docs/es/PROTOCOLS_AND_BENCHMARKS.md) |
-| **Engineering Portfolio Case Study (STAR)** | [docs/en/PORTFOLIO_CASE_STUDY.md](docs/en/PORTFOLIO_CASE_STUDY.md) | [docs/es/PORTFOLIO_CASE_STUDY.md](docs/es/PORTFOLIO_CASE_STUDY.md) |
-| **Architecture Decision Records (ADRs)** | [docs/en/adr/](docs/en/adr/) | [docs/es/adr/](docs/es/adr/) |
+Source: [`docs/benchmarks/latest.md`](docs/benchmarks/latest.md) | [`docs/benchmarks/latest.json`](docs/benchmarks/latest.json) (`windows/x86_64`, 16 logical CPUs, 120 frames/scenario @ 30 FPS, `15,360 B`/frame, UTC `2026-12-26T12:08:36Z`).
+
+### Microbenchmarks
+
+| Benchmark | Mean (µs) | Throughput | Notes |
+| :--- | :---: | :---: | :--- |
+| `color/nv12_to_rgba_1080p_simd` | `155.11` | `50,996.5 MB/s` | **22.91× faster** than scalar (`3,553.92 µs`) |
+| `handshake/hybrid_x25519_mlkem768` | `129.18` | `7,741 ops/s` | `X25519`-only baseline: `63.97 µs` |
+| `tls/tls13_pqc_x25519mlkem768_handshake` | `341.31` | `2,930 ops/s` | Full TLS 1.3 PQC handshake |
+| `aead/chacha20poly1305_1080p_50kb` | `72.80` | `670.7 MB/s` | 720p (15 KB): `22.47 µs` (`651.8 MB/s`) |
+| `auth/hmac_sha256_challenge_sign_verify` | `0.39` | `2,586,318 ops/s` | Constant-time challenge verification |
+| `opus/encode_decode_20ms_48khz` | `55.50` | `18,019 ops/s` | Pure-Rust MIT `opus-pure` |
+
+### Loopback E2E Snapshot (Zero-Trust PQC Mode)
+
+| Protocol | 0% Loss (p50 / Delivery) | 2% Loss (p50 / Delivery) | 5% Loss (p50 / p99 / Delivery) |
+| :--- | :---: | :---: | :---: |
+| **RTSP-TCP** | `0.18 ms` / `100.0%` | `3.51 ms` / `100.0%` | `7.04 ms` / `26.79 ms` / `100.0%` |
+| **RTSP-UDP** | `0.22 ms` / `100.0%` | `3.46 ms` / `75.0%` | `6.79 ms` / `7.06 ms` / `48.3%` |
+| **WebRTC** | `0.32 ms` / `100.0%` | `3.60 ms` / `100.0%` | `156.94 ms` / `452.39 ms` / `99.2%` |
+| **SRT** (`40 ms` TSBPD) | `46.80 ms` / `100.0%` | `46.19 ms` / `100.0%` | `44.98 ms` / `59.41 ms` / `99.2%` |
+
+> Full 24-scenario matrix (Open vs. Zero-Trust PQC) and impairment methodology: [**docs/en/PROTOCOLS_AND_BENCHMARKS.md**](docs/en/PROTOCOLS_AND_BENCHMARKS.md).
 
 ---
 
-## 🚀 Quick Start & Release Automation
+## 📚 Documentation
+
+| Document | 🇬🇧 English | 🇪🇸 Español |
+| :--- | :---: | :---: |
+| **System Architecture** | [docs/en/ARCHITECTURE.md](docs/en/ARCHITECTURE.md) | [docs/es/ARCHITECTURE.md](docs/es/ARCHITECTURE.md) |
+| **Zero-Trust Security & PQC** | [docs/en/SECURITY_AND_CRYPTO.md](docs/en/SECURITY_AND_CRYPTO.md) | [docs/es/SECURITY_AND_CRYPTO.md](docs/es/SECURITY_AND_CRYPTO.md) |
+| **Protocols & Benchmarks** | [docs/en/PROTOCOLS_AND_BENCHMARKS.md](docs/en/PROTOCOLS_AND_BENCHMARKS.md) | [docs/es/PROTOCOLS_AND_BENCHMARKS.md](docs/es/PROTOCOLS_AND_BENCHMARKS.md) |
+| **Portfolio Case Study (STAR)** | [docs/en/PORTFOLIO_CASE_STUDY.md](docs/en/PORTFOLIO_CASE_STUDY.md) | [docs/es/PORTFOLIO_CASE_STUDY.md](docs/es/PORTFOLIO_CASE_STUDY.md) |
+| **Architecture Decision Records** | [docs/en/adr/](docs/en/adr/README.md) | [docs/es/adr/](docs/es/adr/README.md) |
+
+---
+
+## 🚀 Quick Start
 
 ```bash
-# 1. Install dependencies & run test suite
+# 1. Verify Rust 5-crate workspace
+cargo fmt --manifest-path rust/Cargo.toml --all -- --check
+cargo clippy --manifest-path rust/Cargo.toml --workspace --all-targets -- -D warnings
+cargo test --manifest-path rust/Cargo.toml --workspace
+
+# 2. Verify Flutter UI & run tests
 flutter pub get
+flutter analyze
 flutter test
 
-# 2. Run in development mode (Windows, Linux, or Android)
+# 3. Run in development mode
 flutter run -d windows    # Windows Desktop Client
 flutter run -d linux      # Linux Desktop Client
 flutter run -d android    # Android Streaming Server
 
-# 3. Unified Cross-Platform Build with release.py (Windows, Android, Linux)
-# Auto-detect host desktop platform (+ Android APK):
-python scripts/release.py --only-build
+# 4. Reproduce benchmarks (generates JSON + Markdown tables)
+cargo run --release --manifest-path rust/Cargo.toml -p koestream-bench -- --all
 
-# Or build for a specific target platform:
-python scripts/release.py --only-build --platform windows  # Portable x64 ZIP
-python scripts/release.py --only-build --platform android  # Autonomous Server APK
-python scripts/release.py --only-build --platform linux    # Portable x64 tar.gz with chmod permissions
-python scripts/release.py --only-build --platform all      # All platforms
+# 5. Build & package releases (Windows / Linux / Android)
+python scripts/release.py --only-build --platform windows
+python scripts/release.py --only-build --platform android
+python scripts/release.py --only-build --platform linux
 
-# 4. Zero-Load GitHub Release Orchestrator (Raspberry Pi Friendly)
-# Dry-run simulation:
+# 6. Publish a GitHub Release (uses GITHUB_TOKEN REST API, or falls back to `gh` CLI)
 python scripts/release.py --dry-run --bump minor
-
-# Live release publication (bumps version, bilingual changelog, tags git, uploads assets to GitHub API):
-# Windows (PowerShell):
-$env:GITHUB_TOKEN = "your_personal_access_token"
-python scripts/release.py --bump minor  # or: --bump patch / --version 2.1.0
-
-# Linux (Bash):
-export GITHUB_TOKEN="your_personal_access_token"
-python3 scripts/release.py --bump minor
-
-# 5. Configure Conventional Commit Git Hooks (optional)
-python scripts/setup_git_hooks.py
+python scripts/release.py --bump minor
 ```
+
+---
+
+## ⚖️ License
+
+Released under the [MIT License](LICENSE) (`Copyright (c) 2026 flm33p`).
+Third-party crate, package, and protocol-compatibility attributions (including the clean-room MIT DirectShow filter compatibility notice for UnityCapture) are documented in [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).

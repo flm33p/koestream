@@ -44,15 +44,9 @@ venv/
 .env.release
 dist_release/
 
-# Legacy & Binaries
-legacy/build/
-legacy/dist/
-legacy/android-helper/.gradle/
-legacy/android-helper/app/build/
-scrcpy-win64-*/
+# Tools & scratch
 tools/adb/
 scratch/
-!tools/vcam/UnityCaptureFilter64.dll
 
 # IDE
 .idea/

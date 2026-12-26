@@ -1,14 +1,13 @@
 # ADR-002: Monorepo Unificado en Flutter con Módulos Nativos Kotlin y C++ FFI
 
-- **Estado**: Aceptado
+- **Estado**: Sustituido por [ADR-005](ADR-005-rust-core-pqc-native-pipelines.md)
 - **Fecha**: 2026-10-22
 
 ## Contexto
-KoeStream se ejecuta en Escritorio (**Windows** y **Linux**) y Móvil (**Android**). Mantener proyectos separados en Python/Tkinter y Kotlin/Compose en la v1 duplicaba la lógica de red, rompía la coherencia visual e impedía el soporte nativo en Linux.
+KoeStream apunta a Desktop (**Windows** y **Linux**) y Mobile (**Android**). Mantener bases de código separadas en Python/Tkinter y Kotlin/Compose generaba lógica de protocolo duplicada, estilos inconsistentes y falta de soporte Linux.
 
 ## Decisión
-Adoptar un **Monorepo Unificado en Flutter** (`lib/core/`, `lib/protocol/`, `lib/mobile/`, `lib/desktop/`) combinado con Kotlin nativo (`StreamingForegroundService.kt`) en Android y C++ FFI (`koestream_vcam.cpp`) en Escritorio.
+Adoptar un **Monorepo Unificado en Flutter** junto con Kotlin nativo (`StreamingForegroundService.kt`) en Android y C++ FFI (`koestream_vcam.cpp`) en Desktop.
 
-## Consecuencias
-- **Positivas**: 100% de reutilización del motor criptográfico X25519, serialización QR, descubrimiento triple en red e internacionalización extensible (`en`/`es`).
-- **Positivas**: Compilación nativa para Windows y Linux bajo la estética unificada *"Minimal Technical Studio"*.
+## Evolución
+El núcleo compartido de protocolos, descubrimiento y criptografía fue migrado posteriormente a un workspace Rust de 5 crates (`rust/crates/*`) conectado mediante `flutter_rust_bridge` v2 y rutas directas JNI/C-ABI. Ver [ADR-005](ADR-005-rust-core-pqc-native-pipelines.md).

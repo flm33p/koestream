@@ -234,7 +234,9 @@ impl BenchArgs {
                     args.markdown_out = Some(PathBuf::from(next(&mut i, "--markdown")?));
                 }
                 unknown => {
-                    return Err(format!("unknown argument: {unknown} (use --help for usage)"));
+                    return Err(format!(
+                        "unknown argument: {unknown} (use --help for usage)"
+                    ));
                 }
             }
             i += 1;

@@ -24,7 +24,11 @@ pub fn build_stamped_frame(
     target_bytes: usize,
     pts_us: i64,
 ) -> EncodedVideoFrame {
-    let min_bytes = if is_keyframe { 24 + STAMP_LEN } else { 8 + STAMP_LEN };
+    let min_bytes = if is_keyframe {
+        24 + STAMP_LEN
+    } else {
+        8 + STAMP_LEN
+    };
     let total_len = target_bytes.max(min_bytes);
     let mut data = Vec::with_capacity(total_len);
 
@@ -56,7 +60,9 @@ pub fn build_stamped_frame(
 
 /// Locates and validates the embedded `KSTB` timestamp stamp inside a received H.264 frame.
 pub fn parse_stamped_frame(data: &[u8]) -> Option<ParsedFrameStamp> {
-    let pos = data.windows(STAMP_MAGIC.len()).position(|w| w == STAMP_MAGIC)?;
+    let pos = data
+        .windows(STAMP_MAGIC.len())
+        .position(|w| w == STAMP_MAGIC)?;
     let slice = data.get(pos..pos + STAMP_LEN)?;
     let ascii = std::str::from_utf8(slice).ok()?;
 
