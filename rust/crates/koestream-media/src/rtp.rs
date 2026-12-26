@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use crate::error::MediaError;
 use crate::types::VideoCodec;
 
@@ -901,5 +903,177 @@ pub fn video_packetizer(codec: VideoCodec) -> Box<dyn RtpPacketizer> {
         VideoCodec::H264 => Box::new(H264Packetizer),
         VideoCodec::H265 => Box::new(H265Packetizer),
         VideoCodec::Av1 => Box::new(Av1Packetizer),
+    }
+}
+
+/// Complete video access unit emitted by [`RtpVideoAssembler`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AssembledVideoFrame {
+    pub timestamp: u32,
+    pub data: Vec<u8>,
+    pub is_keyframe: bool,
+}
+
+struct PendingVideoFrame {
+    packets: BTreeMap<u16, RtpPacket>,
+    end_seq: Option<u16>,
+    order: u64,
+}
+
+/// Bounded, wraparound-safe stateful RTP video frame assembler.
+///
+/// Reassembles fragmented FU-A (H.264), FU (H.265), and OBU (AV1) video frames across
+/// multiple RTP packets, including out-of-order / NACK-retransmitted packets that arrive
+/// after the `marker` packet.
+pub struct RtpVideoAssembler {
+    pending: BTreeMap<u32, PendingVideoFrame>,
+    next_order: u64,
+    max_pending: usize,
+    dropped_incomplete_frames: u64,
+}
+
+impl Default for RtpVideoAssembler {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl RtpVideoAssembler {
+    /// Creates an assembler with a default bound of 8 active RTP timestamps.
+    pub fn new() -> Self {
+        Self {
+            pending: BTreeMap::new(),
+            next_order: 0,
+            max_pending: 8,
+            dropped_incomplete_frames: 0,
+        }
+    }
+
+    /// Number of incomplete frames evicted due to missing packets or buffer pressure.
+    pub fn dropped_incomplete_frames(&self) -> u64 {
+        self.dropped_incomplete_frames
+    }
+
+    /// Inserts an incoming RTP video packet and returns a completed frame when every
+    /// packet up to `marker` is present contiguously with a valid fragment start.
+    pub fn push(
+        &mut self,
+        pkt: RtpPacket,
+        codec: VideoCodec,
+        depacketizer: &dyn RtpPacketizer,
+    ) -> Option<AssembledVideoFrame> {
+        let ts = pkt.timestamp;
+        let seq = pkt.sequence_number;
+        let marker = pkt.marker;
+
+        let entry = self.pending.entry(ts).or_insert_with(|| {
+            let order = self.next_order;
+            self.next_order = self.next_order.wrapping_add(1);
+            PendingVideoFrame {
+                packets: BTreeMap::new(),
+                end_seq: None,
+                order,
+            }
+        });
+
+        entry.packets.entry(seq).or_insert(pkt);
+        if marker {
+            entry.end_seq = Some(seq);
+        }
+
+        let ready: Option<(u64, Vec<RtpPacket>, bool)> = if let Some(end_seq) = entry.end_seq {
+            // Walk backwards from `end_seq` through the contiguous suffix so stale packets
+            // from an earlier dropped attempt sharing the same timestamp never deadlock assembly.
+            let mut suffix: Vec<&RtpPacket> = Vec::new();
+            let mut cursor = end_seq;
+            while let Some(p) = entry.packets.get(&cursor) {
+                suffix.push(p);
+                if suffix.len() > 4096 {
+                    break;
+                }
+                cursor = cursor.wrapping_sub(1);
+            }
+            suffix.reverse();
+
+            if let Some(first) = suffix.first() {
+                if is_valid_video_fragment_start(codec, &first.payload) {
+                    let frame_order = entry.order;
+                    let av1_keyframe = first.payload.first().is_some_and(|b| (b & 0x08) != 0);
+                    let owned_ordered: Vec<RtpPacket> = suffix.into_iter().cloned().collect();
+                    Some((frame_order, owned_ordered, av1_keyframe))
+                } else {
+                    None
+                }
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+
+        let completed = if let Some((frame_order, owned_ordered, av1_keyframe)) = ready {
+            let data = depacketizer.depacketize(&owned_ordered);
+            self.pending.remove(&ts);
+
+            // Evict stale incomplete frames more than 6 frames older than this completed one.
+            let before = self.pending.len();
+            self.pending
+                .retain(|_, v| frame_order.saturating_sub(v.order) <= 6);
+            self.dropped_incomplete_frames += (before - self.pending.len()) as u64;
+
+            if !data.is_empty() {
+                let is_keyframe = match codec {
+                    VideoCodec::H264 => is_h264_keyframe(&data),
+                    VideoCodec::H265 => is_h265_keyframe(&data),
+                    VideoCodec::Av1 => av1_keyframe,
+                };
+                Some(AssembledVideoFrame {
+                    timestamp: ts,
+                    data,
+                    is_keyframe,
+                })
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+
+        // Keep pending map strictly bounded.
+        while self.pending.len() > self.max_pending {
+            let oldest_ts = self
+                .pending
+                .iter()
+                .min_by_key(|(_, v)| v.order)
+                .map(|(k, _)| *k);
+            if let Some(k) = oldest_ts {
+                self.pending.remove(&k);
+                self.dropped_incomplete_frames += 1;
+            } else {
+                break;
+            }
+        }
+
+        completed
+    }
+}
+
+fn is_valid_video_fragment_start(codec: VideoCodec, payload: &[u8]) -> bool {
+    match codec {
+        VideoCodec::H264 => {
+            if payload.len() >= 2 && (payload[0] & 0x1F) == H264Packetizer::NAL_TYPE_FU_A {
+                (payload[1] & 0x80) != 0
+            } else {
+                !payload.is_empty()
+            }
+        }
+        VideoCodec::H265 => {
+            if payload.len() >= 3 && ((payload[0] >> 1) & 0x3F) == H265Packetizer::HEVC_TYPE_FU {
+                (payload[2] & 0x80) != 0
+            } else {
+                payload.len() >= 2
+            }
+        }
+        VideoCodec::Av1 => payload.first().is_some_and(|b| (b & 0x80) == 0),
     }
 }

@@ -347,6 +347,11 @@ impl MpegTsDemuxer {
             }
             if pusi || !self.video_pes.is_empty() {
                 self.video_pes.extend_from_slice(payload);
+                if is_bounded_pes_complete(&self.video_pes) {
+                    if let Some(frame) = self.finish_video_pes() {
+                        out.push(DemuxedPacket::Video(frame));
+                    }
+                }
             }
         } else if Some(pid) == self.audio_pid {
             if pusi && !self.audio_pes.is_empty() {
@@ -356,6 +361,11 @@ impl MpegTsDemuxer {
             }
             if pusi || !self.audio_pes.is_empty() {
                 self.audio_pes.extend_from_slice(payload);
+                if is_bounded_pes_complete(&self.audio_pes) {
+                    if let Some(frame) = self.finish_audio_pes() {
+                        out.push(DemuxedPacket::Audio(frame));
+                    }
+                }
             }
         }
 
@@ -526,6 +536,14 @@ fn build_pes_packet(stream_id: u8, pts_90k: u64, payload: &[u8]) -> Vec<u8> {
     out.extend_from_slice(&encode_pts(pts_90k));
     out.extend_from_slice(payload);
     out
+}
+
+fn is_bounded_pes_complete(pes: &[u8]) -> bool {
+    if pes.len() < 6 || pes[0] != 0 || pes[1] != 0 || pes[2] != 1 {
+        return false;
+    }
+    let pes_len = u16::from_be_bytes([pes[4], pes[5]]) as usize;
+    pes_len > 0 && pes.len() >= 6 + pes_len
 }
 
 fn parse_pes_packet(data: &[u8]) -> Option<(u64, &[u8])> {

@@ -8,9 +8,9 @@ use koestream_media::{AudioCodec, EncodedAudioFrame, EncodedVideoFrame, VideoCod
 use koestream_transport::{
     build_active_uri, get_local_lan_ips, parse_adb_devices_output, resolve_collision_safe_path,
     sanitize_relative_path, BeaconPayload, ControlClient, DiscoveryService, FileTransferClient,
-    FileTransferReceiver, MediaTransport, PqcControlServer, ReceivedMedia, RtspOpenAuth,
-    RtspTransport, RtspTransportMode, RtspVersionPolicy, SessionRegistry, SrtTransport,
-    StreamingProtocol, TransportConfig, WebRtcTransport,
+    FileTransferReceiver, MediaTransport, NetworkImpairment, PqcControlServer, ReceivedMedia,
+    RtspOpenAuth, RtspTransport, RtspTransportMode, RtspVersionPolicy, SessionRegistry,
+    SrtTransport, StreamingProtocol, TransportConfig, WebRtcTransport,
 };
 use tokio::sync::Mutex;
 
@@ -700,4 +700,173 @@ async fn e2ee_file_and_clipboard_transfer_always_on() {
     assert_eq!(notice.text, "hello-quantum-clipboard");
 
     ctrl.shutdown().await;
+}
+
+fn sample_15kb_h264_keyframe() -> EncodedVideoFrame {
+    let mut data = Vec::with_capacity(15_400);
+    data.extend_from_slice(&[0x00, 0x00, 0x00, 0x01, 0x67, 0x42, 0xE0, 0x1E, 0xAA, 0xBB]);
+    data.extend_from_slice(&[0x00, 0x00, 0x00, 0x01, 0x68, 0xCE, 0x3C, 0x80]);
+    data.extend_from_slice(&[0x00, 0x00, 0x00, 0x01, 0x65]);
+    data.extend((0..15_360).map(|i| (0x20 + (i % 0x70)) as u8));
+    EncodedVideoFrame {
+        codec: VideoCodec::H264,
+        is_keyframe: true,
+        pts_us: 200_000,
+        width: 1280,
+        height: 720,
+        data,
+    }
+}
+
+#[tokio::test]
+async fn multi_packet_15kb_h264_roundtrip_all_protocols() {
+    let frame = sample_15kb_h264_keyframe();
+
+    // 1. RTSP TCP Interleaved & UDP Unicast
+    for mode in [
+        RtspTransportMode::TcpInterleaved,
+        RtspTransportMode::UdpUnicast,
+    ] {
+        let mut cfg = loopback_config(StreamingProtocol::Rtsp, SecurityMode::Open);
+        cfg.rtsp.transport_mode = mode;
+        let sessions = Arc::new(SessionRegistry::new());
+        let mut server = RtspTransport::new(cfg.clone(), sessions.clone());
+        let uri = server.start_server().await.unwrap();
+        let mut client = RtspTransport::new(cfg, sessions);
+        client.connect_client(&uri, None).await.unwrap();
+        let mut rx = client.take_media_receiver().unwrap();
+        tokio::time::sleep(Duration::from_millis(80)).await;
+        server.send_video_nalu(&frame).await.unwrap();
+        let got = tokio::time::timeout(Duration::from_secs(3), async {
+            loop {
+                if let Some(ReceivedMedia::Video(v)) = rx.recv().await {
+                    return v;
+                }
+            }
+        })
+        .await
+        .unwrap_or_else(|_| panic!("15 KB H.264 timeout on RTSP {mode:?}"));
+        assert_eq!(got.data, frame.data, "RTSP {mode:?} byte-exact 15 KB");
+        client.shutdown().await.unwrap();
+        server.shutdown().await.unwrap();
+    }
+
+    // 2. WebRTC WHEP
+    let cfg = loopback_config(StreamingProtocol::WebRtc, SecurityMode::Open);
+    let mut server = WebRtcTransport::new(cfg.clone());
+    let uri = server.start_server().await.unwrap();
+    let mut client = WebRtcTransport::new(cfg);
+    client.connect_client(&uri, None).await.unwrap();
+    let mut rx = client.take_media_receiver().unwrap();
+    let got = tokio::time::timeout(Duration::from_secs(5), async {
+        let mut idx = 0i64;
+        loop {
+            let mut f = frame.clone();
+            f.pts_us = 200_000 + idx * 33_333;
+            idx += 1;
+            let _ = server.send_video_nalu(&f).await;
+            if let Ok(Some(ReceivedMedia::Video(v))) =
+                tokio::time::timeout(Duration::from_millis(120), rx.recv()).await
+            {
+                if v.data.len() >= 15_360 {
+                    return v;
+                }
+            }
+        }
+    })
+    .await
+    .expect("15 KB H.264 timeout on WebRTC WHEP");
+    assert_eq!(got.data, frame.data, "WebRTC WHEP byte-exact 15 KB");
+    client.shutdown().await.unwrap();
+    server.shutdown().await.unwrap();
+
+    // 3. SRT Open MPEG-TS
+    let cfg = loopback_config(StreamingProtocol::Srt, SecurityMode::Open);
+    let sessions = Arc::new(SessionRegistry::new());
+    let mut server = SrtTransport::new(cfg.clone(), sessions.clone());
+    let uri = server.start_server().await.unwrap();
+    let mut client = SrtTransport::new(cfg, sessions);
+    client.connect_client(&uri, None).await.unwrap();
+    let mut rx = client.take_media_receiver().unwrap();
+    let got = tokio::time::timeout(Duration::from_secs(4), async {
+        let mut idx = 0i64;
+        loop {
+            let mut f = frame.clone();
+            f.pts_us = 200_000 + idx * 33_333;
+            idx += 1;
+            let _ = server.send_video_nalu(&f).await;
+            if let Ok(Some(ReceivedMedia::Video(v))) =
+                tokio::time::timeout(Duration::from_millis(120), rx.recv()).await
+            {
+                if v.data.len() >= 15_360 {
+                    return v;
+                }
+            }
+        }
+    })
+    .await
+    .expect("15 KB H.264 timeout on SRT Open");
+    assert_eq!(got.data, frame.data, "SRT Open byte-exact 15 KB");
+    client.shutdown().await.unwrap();
+    server.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn webrtc_nack_recovers_under_packet_loss() {
+    let mut cfg = loopback_config(StreamingProtocol::WebRtc, SecurityMode::Open);
+    cfg.impairment = Some(NetworkImpairment::from_pct_ms(5.0, 2.0, 1.0, 42));
+    let mut server = WebRtcTransport::new(cfg.clone());
+    let uri = server.start_server().await.unwrap();
+
+    let mut client_cfg = cfg.clone();
+    client_cfg.impairment = None;
+    let mut client = WebRtcTransport::new(client_cfg);
+    client.connect_client(&uri, None).await.unwrap();
+    let mut rx = client.take_media_receiver().unwrap();
+
+    let frame = sample_15kb_h264_keyframe();
+    let warmed = tokio::time::timeout(Duration::from_secs(5), async {
+        let mut idx = 0i64;
+        loop {
+            let mut f = frame.clone();
+            f.pts_us = idx * 33_333;
+            idx += 1;
+            let _ = server.send_video_nalu(&f).await;
+            if let Ok(Some(ReceivedMedia::Video(v))) =
+                tokio::time::timeout(Duration::from_millis(100), rx.recv()).await
+            {
+                if v.data.len() >= 15_360 {
+                    return true;
+                }
+            }
+        }
+    })
+    .await
+    .unwrap_or(false);
+    assert!(warmed, "WebRTC warmup frame must arrive under 5% loss");
+
+    let mut received = 0usize;
+    let send_count = 20usize;
+    for i in 1..=send_count {
+        let mut f = frame.clone();
+        f.pts_us = 1_000_000 + (i as i64) * 33_333;
+        let _ = server.send_video_nalu(&f).await;
+        tokio::time::sleep(Duration::from_millis(33)).await;
+    }
+    let deadline = tokio::time::Instant::now() + Duration::from_millis(600);
+    while tokio::time::Instant::now() < deadline {
+        if let Ok(Some(ReceivedMedia::Video(v))) =
+            tokio::time::timeout(Duration::from_millis(80), rx.recv()).await
+        {
+            if v.data.len() >= 15_360 {
+                received += 1;
+            }
+        }
+    }
+    assert!(
+        received >= 10,
+        "WebRTC RTX/NACK must recover majority of 15 KB frames under 5% loss (got {received}/{send_count})"
+    );
+    client.shutdown().await.unwrap();
+    server.shutdown().await.unwrap();
 }

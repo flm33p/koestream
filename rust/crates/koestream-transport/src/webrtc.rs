@@ -7,7 +7,7 @@ use async_trait::async_trait;
 use koestream_crypto::{FrameType, MediaCipher, SecurityMode, SessionKeys};
 use koestream_media::{
     video_packetizer, AudioCodec, EncodedAudioFrame, EncodedVideoFrame, OpusPacketizer,
-    PcmRtpPacketizer, RtpPacket, RtpPacketizer, VideoCodec,
+    PcmRtpPacketizer, RtpPacket, RtpPacketizer, RtpVideoAssembler, VideoCodec,
 };
 use str0m::bwe::Bitrate;
 use str0m::change::SdpAnswer;
@@ -26,6 +26,7 @@ use crate::control::{
     HttpResponse, WebRtcOfferHandler,
 };
 use crate::error::TransportError;
+use crate::impairment::{DelayedUdpSender, ImpairmentEngine};
 use crate::traits::MediaTransport;
 use crate::types::{
     build_active_uri, ReceivedMedia, StreamSessionInfo, TransportConfig, TransportStats,
@@ -34,6 +35,11 @@ use crate::types::{
 
 const VIDEO_SSRC: u32 = 0x5745_4256;
 const AUDIO_SSRC: u32 = 0x5745_4241;
+
+fn is_rtp_packet(data: &[u8]) -> bool {
+    // RFC 7983 & RFC 5761: RTP/RTCP first byte is 128..=191; RTCP payload types are 192..=223.
+    data.len() >= 2 && (128..=191).contains(&data[0]) && !(192..=223).contains(&data[1])
+}
 
 struct PeerWriteMsg {
     is_video: bool,
@@ -104,7 +110,7 @@ impl WebRtcTransport {
     }
 }
 
-fn build_rtc_config(config: &TransportConfig) -> RtcConfig {
+fn build_rtc_config(config: &TransportConfig, is_sender: bool) -> RtcConfig {
     let mut builder = Rtc::builder().set_rtp_mode(true).clear_codecs();
     match config.video_codec {
         VideoCodec::H264 => {
@@ -119,9 +125,13 @@ fn build_rtc_config(config: &TransportConfig) -> RtcConfig {
     }
     builder = builder.enable_opus(true, false);
 
-    builder = match config.webrtc.congestion_control {
-        WebRtcCongestionControl::AdaptiveGcc => builder.enable_bwe(Some(Bitrate::mbps(8))),
-        WebRtcCongestionControl::FixedLanBitrate { .. } => builder.enable_bwe(None),
+    builder = if is_sender {
+        match config.webrtc.congestion_control {
+            WebRtcCongestionControl::AdaptiveGcc => builder.enable_bwe(Some(Bitrate::mbps(8))),
+            WebRtcCongestionControl::FixedLanBitrate { .. } => builder.enable_bwe(None),
+        }
+    } else {
+        builder.enable_bwe(None)
     };
 
     let jt = config.webrtc.jitter_target;
@@ -173,7 +183,14 @@ async fn accept_webrtc_offer(
     let udp = Arc::new(UdpSocket::bind(udp_bind).await?);
     let cand_addr = resolve_local_candidate_ip(&state.config.advertised_ip, udp.local_addr()?);
 
-    let mut rtc = build_rtc_config(&state.config).build(Instant::now());
+    let mut rtc = build_rtc_config(&state.config, true).build(Instant::now());
+    if matches!(
+        state.config.webrtc.congestion_control,
+        WebRtcCongestionControl::AdaptiveGcc
+    ) {
+        rtc.bwe()
+            .set_bitrate(Bitrate::kbps(500), Bitrate::mbps(16));
+    }
     let candidate = Candidate::host(cand_addr, "udp")
         .map_err(|e| TransportError::WebRtc(format!("invalid local ICE candidate: {e}")))?;
     rtc.add_local_candidate(candidate);
@@ -198,6 +215,7 @@ async fn accept_webrtc_offer(
         None
     };
     let enable_nack = state.config.webrtc.enable_nack_pli;
+    let impairment_cfg = state.config.impairment;
     let res_id_task = resource_id.clone();
     let state_task = state.clone();
 
@@ -221,8 +239,14 @@ async fn accept_webrtc_offer(
         let mut video_seq: u64 = 1;
         let mut audio_seq: u64 = 1;
         let mut cipher = sframe_cipher;
+        let mut impairment = impairment_cfg
+            .filter(|c| !c.is_noop())
+            .map(ImpairmentEngine::new);
+        let delayed_tx = impairment
+            .as_ref()
+            .map(|_| DelayedUdpSender::new(udp.clone()));
         let mut buf = vec![0u8; 65536];
-        let mut next_timeout = Instant::now() + Duration::from_millis(20);
+        let mut next_timeout = Instant::now() + Duration::from_millis(10);
 
         loop {
             // Drain all pending sans-I/O outputs (including immediate pacer ticks) before waiting.
@@ -233,7 +257,10 @@ async fn accept_webrtc_offer(
                         let now = Instant::now();
                         if t <= now && immediate_ticks < 64 {
                             immediate_ticks += 1;
-                            let _ = rtc.handle_input(Input::Timeout(now));
+                            if let Err(e) = rtc.handle_input(Input::Timeout(now)) {
+                                warn!("WebRTC server {res_id_task} timeout input error: {e}");
+                                break;
+                            }
                             continue;
                         }
                         next_timeout = t;
@@ -241,29 +268,39 @@ async fn accept_webrtc_offer(
                     }
                     Ok(Output::Transmit(tx)) => {
                         immediate_ticks = 0;
-                        let _ = udp.send_to(&tx.contents, tx.destination).await;
+                        if let Some(eng) = impairment.as_mut() {
+                            if is_rtp_packet(&tx.contents) {
+                                if eng.should_drop() {
+                                    state_task.stats.lock().await.packets_lost += 1;
+                                    continue;
+                                }
+                                let delay = eng.next_delay();
+                                if delay.is_zero() {
+                                    let _ = udp.send_to(&tx.contents, tx.destination).await;
+                                } else if let Some(sched) = delayed_tx.as_ref() {
+                                    sched.send_after(delay, tx.destination, tx.contents.to_vec());
+                                }
+                            } else {
+                                let delay = eng.base_delay();
+                                if delay.is_zero() {
+                                    let _ = udp.send_to(&tx.contents, tx.destination).await;
+                                } else if let Some(sched) = delayed_tx.as_ref() {
+                                    sched.send_after(delay, tx.destination, tx.contents.to_vec());
+                                }
+                            }
+                        } else {
+                            let _ = udp.send_to(&tx.contents, tx.destination).await;
+                        }
                     }
                     Ok(Output::Event(ev)) => match ev {
                         Event::MediaAdded(ma) => match ma.kind {
                             MediaKind::Video => {
                                 video_mid = Some(ma.mid);
                                 video_pt = find_video_pt(&rtc, ma.mid);
-                                rtc.direct_api().declare_stream_tx(
-                                    Ssrc::from(VIDEO_SSRC),
-                                    None,
-                                    ma.mid,
-                                    None,
-                                );
                             }
                             MediaKind::Audio => {
                                 audio_mid = Some(ma.mid);
                                 audio_pt = find_audio_pt(&rtc, ma.mid);
-                                rtc.direct_api().declare_stream_tx(
-                                    Ssrc::from(AUDIO_SSRC),
-                                    None,
-                                    ma.mid,
-                                    None,
-                                );
                             }
                         },
                         Event::KeyframeRequest(_) => {
@@ -275,7 +312,7 @@ async fn accept_webrtc_offer(
                         _ => {}
                     },
                     Err(e) => {
-                        debug!("WebRTC server {res_id_task} poll_output error: {e}");
+                        warn!("WebRTC server {res_id_task} poll_output error: {e}");
                         break;
                     }
                 }
@@ -287,7 +324,7 @@ async fn accept_webrtc_offer(
 
             let sleep_dur = next_timeout
                 .saturating_duration_since(Instant::now())
-                .min(Duration::from_millis(50));
+                .min(Duration::from_millis(10));
             tokio::select! {
                 _ = &mut peer_shutdown_rx => {
                     rtc.disconnect();
@@ -311,41 +348,55 @@ async fn accept_webrtc_offer(
                     }
                 }
                 msg = write_rx.recv() => {
-                    let Some(msg) = msg else { break; };
+                    let Some(first_msg) = msg else { break; };
+                    let mut batch = Vec::with_capacity(16);
+                    batch.push(first_msg);
+                    while batch.len() < 16 {
+                        match write_rx.try_recv() {
+                            Ok(m) => batch.push(m),
+                            Err(_) => break,
+                        }
+                    }
                     if !rtc.is_connected() {
                         continue;
                     }
-                    let (target_mid, target_pt, seq_ref, ssrc, frame_type) = if msg.is_video {
-                        let ft = if msg.is_keyframe {
-                            FrameType::VideoKeyframe
+                    let mut wrote_any = false;
+                    for msg in batch {
+                        let (target_mid, target_pt, seq_ref, frame_type) = if msg.is_video {
+                            let ft = if msg.is_keyframe {
+                                FrameType::VideoKeyframe
+                            } else {
+                                FrameType::VideoDelta
+                            };
+                            (video_mid, video_pt, &mut video_seq, ft)
                         } else {
-                            FrameType::VideoDelta
+                            (audio_mid, audio_pt, &mut audio_seq, FrameType::Audio)
                         };
-                        (video_mid, video_pt, &mut video_seq, VIDEO_SSRC, ft)
-                    } else {
-                        (audio_mid, audio_pt, &mut audio_seq, AUDIO_SSRC, FrameType::Audio)
-                    };
-                    if let (Some(mid), Some(pt)) = (target_mid, target_pt) {
-                        let payload = if let Some(c) = cipher.as_mut() {
-                            match c.encrypt_media_frame(frame_type, 0, &msg.payload) {
-                                Ok(enc) => enc,
-                                Err(_) => continue,
+                        if let (Some(mid), Some(pt)) = (target_mid, target_pt) {
+                            let payload = if let Some(c) = cipher.as_mut() {
+                                match c.encrypt_media_frame(frame_type, 0, &msg.payload) {
+                                    Ok(enc) => enc,
+                                    Err(_) => continue,
+                                }
+                            } else {
+                                msg.payload
+                            };
+                            let seq = SeqNo::from(*seq_ref);
+                            *seq_ref += 1;
+                            let mut direct = rtc.direct_api();
+                            if let Some(stream_tx) = direct.stream_tx_by_mid(mid, None) {
+                                let write = RtpWrite::new(pt, seq, msg.rtp_ts, Instant::now(), payload)
+                                    .marker(msg.marker)
+                                    .nackable(enable_nack && msg.is_video);
+                                stream_tx.write_rtp(write);
+                                wrote_any = true;
                             }
-                        } else {
-                            msg.payload
-                        };
-                        let seq = SeqNo::from(*seq_ref);
-                        *seq_ref += 1;
-                        let mut direct = rtc.direct_api();
-                        if let Some(stream_tx) = direct.stream_tx(&Ssrc::from(ssrc)) {
-                            let _ = mid;
-                            let write = RtpWrite::new(pt, seq, msg.rtp_ts, Instant::now(), payload)
-                                .marker(msg.marker)
-                                .nackable(enable_nack && msg.is_video);
-                            stream_tx.write_rtp(write);
                         }
-                        let _ = direct;
-                        let _ = rtc.handle_input(Input::Timeout(Instant::now()));
+                    }
+                    if wrote_any {
+                        if let Err(e) = rtc.handle_input(Input::Timeout(Instant::now())) {
+                            warn!("WebRTC server {res_id_task} post-write timeout error: {e}");
+                        }
                     }
                 }
             }
@@ -498,7 +549,7 @@ impl MediaTransport for WebRtcTransport {
         let udp = Arc::new(UdpSocket::bind(udp_bind).await?);
         let local_addr = udp.local_addr()?;
 
-        let mut rtc = build_rtc_config(&self.config).build(Instant::now());
+        let mut rtc = build_rtc_config(&self.config, false).build(Instant::now());
         let cand = Candidate::host(local_addr, "udp")
             .map_err(|e| TransportError::WebRtc(format!("invalid client ICE candidate: {e}")))?;
         rtc.add_local_candidate(cand);
@@ -595,6 +646,7 @@ impl MediaTransport for WebRtcTransport {
         let (shutdown_tx, mut shutdown_rx) = oneshot::channel();
         let task = tokio::spawn(async move {
             let v_depack = video_packetizer(video_codec);
+            let mut v_assembler = RtpVideoAssembler::new();
             let a_opus = OpusPacketizer;
             let a_pcm = PcmRtpPacketizer {
                 channels: audio_channels,
@@ -604,7 +656,7 @@ impl MediaTransport for WebRtcTransport {
             let mut audio_mid: Option<Mid> = initial_audio_mid;
             let mut ssrc_is_video: HashMap<Ssrc, bool> = HashMap::new();
             let mut buf = vec![0u8; 65536];
-            let mut next_timeout = Instant::now() + Duration::from_millis(20);
+            let mut next_timeout = Instant::now() + Duration::from_millis(10);
 
             loop {
                 let mut immediate_ticks = 0u8;
@@ -614,7 +666,10 @@ impl MediaTransport for WebRtcTransport {
                             let now = Instant::now();
                             if t <= now && immediate_ticks < 64 {
                                 immediate_ticks += 1;
-                                let _ = rtc.handle_input(Input::Timeout(now));
+                                if let Err(e) = rtc.handle_input(Input::Timeout(now)) {
+                                    warn!("WebRTC client timeout input error: {e}");
+                                    break;
+                                }
                                 continue;
                             }
                             next_timeout = t;
@@ -676,19 +731,25 @@ impl MediaTransport for WebRtcTransport {
                                 }
 
                                 if is_video && !is_audio {
-                                    let frame_bytes =
-                                        v_depack.depacketize(std::slice::from_ref(&rtp_pkt));
-                                    if !frame_bytes.is_empty() {
+                                    let prev_dropped = v_assembler.dropped_incomplete_frames();
+                                    let assembled =
+                                        v_assembler.push(rtp_pkt, video_codec, &*v_depack);
+                                    let new_dropped = v_assembler.dropped_incomplete_frames();
+                                    if new_dropped > prev_dropped {
+                                        stats.lock().await.packets_lost +=
+                                            new_dropped - prev_dropped;
+                                    }
+                                    if let Some(frame) = assembled {
                                         let pts_us =
-                                            (u64::from(rtp_pkt.timestamp).saturating_mul(100)) / 9;
+                                            (u64::from(frame.timestamp).saturating_mul(100)) / 9;
                                         let _ = media_tx.try_send(ReceivedMedia::Video(
                                             EncodedVideoFrame {
                                                 codec: video_codec,
-                                                is_keyframe: rtp_pkt.marker,
+                                                is_keyframe: frame.is_keyframe,
                                                 pts_us: pts_us as i64,
                                                 width: 0,
                                                 height: 0,
-                                                data: frame_bytes,
+                                                data: frame.data,
                                             },
                                         ));
                                     }
@@ -726,7 +787,7 @@ impl MediaTransport for WebRtcTransport {
                             _ => {}
                         },
                         Err(e) => {
-                            debug!("WebRTC client poll_output error: {e}");
+                            warn!("WebRTC client poll_output error: {e}");
                             break;
                         }
                     }
@@ -738,7 +799,7 @@ impl MediaTransport for WebRtcTransport {
 
                 let sleep_dur = next_timeout
                     .saturating_duration_since(Instant::now())
-                    .min(Duration::from_millis(50));
+                    .min(Duration::from_millis(10));
                 tokio::select! {
                     _ = &mut shutdown_rx => {
                         rtc.disconnect();

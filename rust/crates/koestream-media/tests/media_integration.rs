@@ -120,6 +120,33 @@ fn mpegts_mux_demux_round_trip_with_leading_garbage() {
     items.extend(demuxer.flush());
 
     assert_eq!(items.len(), 3);
+
+    // Verify immediate emission of a single bounded 15 KB frame without flush() or next frame.
+    let single_15kb = EncodedVideoFrame {
+        codec: VideoCodec::H264,
+        is_keyframe: true,
+        pts_us: 2_000_000,
+        width: 1280,
+        height: 720,
+        data: {
+            let mut d = vec![0, 0, 0, 1, 0x65];
+            d.extend((0..15_360).map(|i| (0x20 + (i % 96)) as u8));
+            d
+        },
+    };
+    let mut mux_single = MpegTsMuxer::new(VideoCodec::H264, AudioCodec::Opus, 1);
+    let ts_single = mux_single.mux_video(&single_15kb);
+    let mut demux_single = MpegTsDemuxer::new();
+    let immediate = demux_single.push_bytes(&ts_single).unwrap();
+    assert_eq!(
+        immediate.len(),
+        1,
+        "bounded 15 KB PES must emit immediately without waiting for flush or next frame"
+    );
+    match &immediate[0] {
+        DemuxedPacket::Video(v) => assert_eq!(v.data, single_15kb.data),
+        DemuxedPacket::Audio(_) => panic!("expected video packet"),
+    }
     let mut videos = Vec::new();
     let mut audios = Vec::new();
     for item in &items {
@@ -291,4 +318,69 @@ fn windows_native_cpp_ffi_smoke_test() {
     assert!(WindowsVideoDecoder::is_codec_supported(VideoCodec::H264));
     let outputs = WindowsAudioOutput::list_outputs().expect("WASAPI list_outputs must succeed");
     let _ = outputs;
+}
+
+#[test]
+fn rtp_video_assembler_handles_in_order_nack_and_incomplete_eviction() {
+    let h264 = H264Packetizer;
+    let mut frame = vec![0, 0, 0, 1, 0x67, 0x42, 0xE0, 0x1F];
+    frame.extend_from_slice(&[0, 0, 0, 1, 0x68, 0xCE, 0x01, 0xA8]);
+    frame.extend_from_slice(&[0, 0, 0, 1, 0x65]);
+    frame.extend((0..15_360).map(|i| (0x20 + (i % 100)) as u8));
+
+    // 1. In-order multi-packet FU-A reassembly across u16::MAX wraparound.
+    let pkts = h264.packetize(&frame, 90_000, 0x1111_2222, u16::MAX - 3, 1200, true);
+    assert!(pkts.len() > 10);
+    let mut assembler = RtpVideoAssembler::new();
+    let mut assembled = None;
+    for pkt in &pkts {
+        if let Some(done) = assembler.push(pkt.clone(), VideoCodec::H264, &h264) {
+            assembled = Some(done);
+        }
+    }
+    let done = assembled.expect("in-order 15 KB frame must reassemble");
+    assert!(done.is_keyframe);
+    assert_eq!(done.data, frame);
+
+    // 2. Late middle packet arriving AFTER marker (simulating WebRTC NACK/RTX recovery).
+    let pkts_nack = h264.packetize(&frame, 180_000, 0x1111_2222, 100, 1200, true);
+    let delayed_idx = pkts_nack.len() / 2;
+    let mut assembler = RtpVideoAssembler::new();
+    for (idx, pkt) in pkts_nack.iter().enumerate() {
+        if idx == delayed_idx {
+            continue;
+        }
+        assert!(
+            assembler
+                .push(pkt.clone(), VideoCodec::H264, &h264)
+                .is_none(),
+            "incomplete frame must not emit before NACKed packet arrives"
+        );
+    }
+    let recovered = assembler
+        .push(pkts_nack[delayed_idx].clone(), VideoCodec::H264, &h264)
+        .expect("frame must emit when NACKed packet arrives");
+    assert_eq!(recovered.data, frame);
+    assert_eq!(assembler.dropped_incomplete_frames(), 0);
+
+    // 3. Incomplete frame (missing FU-A start packet with S=1) is never emitted and gets evicted.
+    let mut idr_only = vec![0, 0, 0, 1, 0x65];
+    idr_only.extend((0..15_360).map(|i| (0x20 + (i % 100)) as u8));
+    let idr_pkts = h264.packetize(&idr_only, 270_000, 0x1111_2222, 300, 1200, true);
+    assert!(idr_pkts.len() > 2);
+    let mut assembler = RtpVideoAssembler::new();
+    for pkt in idr_pkts.iter().skip(1) {
+        assert!(assembler
+            .push(pkt.clone(), VideoCodec::H264, &h264)
+            .is_none());
+    }
+    // Push 9 subsequent complete small frames to trigger eviction.
+    let small = vec![0, 0, 0, 1, 0x41, 0x9A, 0x11, 0x22];
+    for i in 1..=9u32 {
+        let p = h264.packetize(&small, 180_000 + i * 3000, 0x1111_2222, 500 + i as u16, 1200, false);
+        assert!(assembler
+            .push(p[0].clone(), VideoCodec::H264, &h264)
+            .is_some());
+    }
+    assert!(assembler.dropped_incomplete_frames() >= 1);
 }

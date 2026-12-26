@@ -1,0 +1,27 @@
+[package]
+name = "koestream-bench"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "Reproducible end-to-end latency, jitter, packet-loss recovery, and microbenchmark suite for KoeStream."
+
+[lints]
+workspace = true
+
+[dependencies]
+koestream-crypto = { path = "../koestream-crypto" }
+koestream-media = { path = "../koestream-media" }
+koestream-transport = { path = "../koestream-transport" }
+
+tokio.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+chrono.workspace = true
+rand.workspace = true
+x25519-dalek.workspace = true
+rustls.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

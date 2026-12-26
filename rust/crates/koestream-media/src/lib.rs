@@ -35,8 +35,8 @@ pub use platform::{
 pub use preview::PreviewRingBuffer;
 pub use rtp::{
     is_h264_keyframe, is_h265_keyframe, split_annex_b_nalus, strip_annex_b_start_code,
-    video_packetizer, Av1Packetizer, H264Packetizer, H265Packetizer, OpusPacketizer,
-    PcmRtpPacketizer, RtpPacket, RtpPacketizer, RTP_HEADER_LEN,
+    video_packetizer, AssembledVideoFrame, Av1Packetizer, H264Packetizer, H265Packetizer,
+    OpusPacketizer, PcmRtpPacketizer, RtpPacket, RtpPacketizer, RtpVideoAssembler, RTP_HEADER_LEN,
 };
 pub use types::{
     AudioCodec, AudioConfig, AudioFrameDuration, DecodedVideoFrame, EncodedAudioFrame,

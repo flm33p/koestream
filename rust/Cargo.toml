@@ -5,6 +5,7 @@ members = [
     "crates/koestream-media",
     "crates/koestream-transport",
     "crates/koestream-ffi",
+    "crates/koestream-bench",
 ]
 
 [workspace.package]

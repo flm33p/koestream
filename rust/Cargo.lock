@@ -1797,6 +1797,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "koestream-bench"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "koestream-crypto",
+ "koestream-media",
+ "koestream-transport",
+ "rand 0.8.8",
+ "rustls",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "x25519-dalek",
+]
+
+[[package]]
 name = "koestream-crypto"
 version = "0.1.0"
 dependencies = [

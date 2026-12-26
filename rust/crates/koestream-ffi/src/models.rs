@@ -284,6 +284,7 @@ impl FfiStreamConfig {
                 tlpktdrop: self.srt_tlpktdrop,
                 open_passphrase: open_pass,
             },
+            impairment: None,
         }
     }
 }

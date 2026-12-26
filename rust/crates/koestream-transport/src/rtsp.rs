@@ -1,6 +1,7 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::net::SocketAddr;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
@@ -11,7 +12,7 @@ use koestream_crypto::{
 };
 use koestream_media::{
     video_packetizer, AudioCodec, EncodedAudioFrame, EncodedVideoFrame, OpusPacketizer,
-    PcmRtpPacketizer, RtpPacket, RtpPacketizer, VideoCodec,
+    PcmRtpPacketizer, RtpPacket, RtpPacketizer, RtpVideoAssembler, VideoCodec,
 };
 use rand::rngs::OsRng;
 use rand::RngCore;
@@ -26,6 +27,7 @@ use tracing::{debug, warn};
 
 use crate::control::{SessionRegistry, SESSION_TOKEN_HEADER};
 use crate::error::TransportError;
+use crate::impairment::{precise_sleep, DelayedUdpSender, ImpairmentEngine};
 use crate::traits::MediaTransport;
 use crate::types::{
     build_active_uri, ReceivedMedia, RtspOpenAuth, RtspTransportMode, RtspVersionPolicy,
@@ -929,7 +931,8 @@ impl MediaTransport for RtspTransport {
         let session_id_owned = session_id.clone();
 
         let task = tokio::spawn(async move {
-            let mut v_depack = video_packetizer(video_codec);
+            let v_depack = video_packetizer(video_codec);
+            let mut v_assembler = RtpVideoAssembler::new();
             let mut a_opus = OpusPacketizer;
             let mut a_pcm = PcmRtpPacketizer {
                 channels: audio_channels,
@@ -960,7 +963,8 @@ impl MediaTransport for RtspTransport {
                                         video_codec,
                                         audio_codec,
                                         audio_channels,
-                                        &mut *v_depack,
+                                        &*v_depack,
+                                        &mut v_assembler,
                                         &mut a_opus,
                                         &mut a_pcm,
                                         &media_tx,
@@ -1008,7 +1012,8 @@ impl MediaTransport for RtspTransport {
                                     video_codec,
                                     audio_codec,
                                     audio_channels,
-                                    &mut *v_depack,
+                                    &*v_depack,
+                                    &mut v_assembler,
                                     &mut a_opus,
                                     &mut a_pcm,
                                     &media_tx,
@@ -1035,7 +1040,8 @@ impl MediaTransport for RtspTransport {
                                     video_codec,
                                     audio_codec,
                                     audio_channels,
-                                    &mut *v_depack,
+                                    &*v_depack,
+                                    &mut v_assembler,
                                     &mut a_opus,
                                     &mut a_pcm,
                                     &media_tx,
@@ -1251,7 +1257,8 @@ async fn handle_incoming_rtp(
     video_codec: VideoCodec,
     audio_codec: AudioCodec,
     audio_channels: u8,
-    v_depack: &mut dyn RtpPacketizer,
+    v_depack: &dyn RtpPacketizer,
+    v_assembler: &mut RtpVideoAssembler,
     a_opus: &mut OpusPacketizer,
     a_pcm: &mut PcmRtpPacketizer,
     media_tx: &mpsc::Sender<ReceivedMedia>,
@@ -1267,16 +1274,21 @@ async fn handle_incoming_rtp(
     }
 
     if is_video {
-        let frame_bytes = v_depack.depacketize(std::slice::from_ref(&pkt));
-        if !frame_bytes.is_empty() {
-            let pts_us = (u64::from(pkt.timestamp).saturating_mul(100)) / 9;
+        let prev_dropped = v_assembler.dropped_incomplete_frames();
+        let assembled = v_assembler.push(pkt, video_codec, v_depack);
+        let new_dropped = v_assembler.dropped_incomplete_frames();
+        if new_dropped > prev_dropped {
+            stats.lock().await.packets_lost += new_dropped - prev_dropped;
+        }
+        if let Some(done) = assembled {
+            let pts_us = (u64::from(done.timestamp).saturating_mul(100)) / 9;
             let frame = EncodedVideoFrame {
                 codec: video_codec,
-                is_keyframe: pkt.marker,
+                is_keyframe: done.is_keyframe,
                 pts_us: pts_us as i64,
                 width: 0,
                 height: 0,
-                data: frame_bytes,
+                data: done.data,
             };
             let _ = media_tx.try_send(ReceivedMedia::Video(frame));
         }
@@ -1324,29 +1336,109 @@ async fn handle_rtsp_server_conn(
     let mut audio_udp_sock: Option<Arc<UdpSocket>> = None;
     let mut session_media_key: Option<[u8; 32]> = None;
 
-    let (media_tx, mut media_rx) = mpsc::channel::<OutboundMediaPacket>(512);
+    let (media_tx, mut media_rx) = mpsc::channel::<OutboundMediaPacket>(2048);
+    let mut impairment = state
+        .config
+        .impairment
+        .filter(|c| !c.is_noop())
+        .map(ImpairmentEngine::new);
+    let mut video_udp_sched: Option<DelayedUdpSender> = None;
+    let mut audio_udp_sched: Option<DelayedUdpSender> = None;
+    let mut tcp_fifo: VecDeque<(Instant, Vec<u8>)> = VecDeque::new();
+    let mut hol_blocked_until = Instant::now();
     let mut playing = false;
 
     loop {
         if playing {
+            // Flush any FIFO TCP frames whose propagation/HoL stall deadline has elapsed.
+            while let Some((deliver_at, _)) = tcp_fifo.front() {
+                if *deliver_at <= Instant::now() {
+                    if let Some((_, frame)) = tcp_fifo.pop_front() {
+                        if stream.write_all(&frame).await.is_err() {
+                            return Ok(());
+                        }
+                        let _ = stream.flush().await;
+                    }
+                } else {
+                    break;
+                }
+            }
+
+            let next_tcp_wait = tcp_fifo
+                .front()
+                .map(|(deliver_at, _)| deliver_at.saturating_duration_since(Instant::now()));
+
             tokio::select! {
+                _ = async {
+                    match next_tcp_wait {
+                        Some(wait) => precise_sleep(wait).await,
+                        None => std::future::pending::<()>().await,
+                    }
+                } => {}
                 pkt = media_rx.recv() => {
                     let Some(pkt) = pkt else { break; };
                     match pkt {
                         OutboundMediaPacket::Interleaved { frame, .. } => {
-                            if stream.write_all(&frame).await.is_err() {
-                                break;
+                            if let Some(eng) = impairment.as_mut() {
+                                let now = Instant::now();
+                                let mut deliver_at = (now + eng.next_delay()).max(hol_blocked_until);
+                                if eng.should_drop() {
+                                    // Emulate TCP reliable retransmission RTT / Head-of-Line blocking stall.
+                                    let rtt_stall = (eng.base_delay() * 2).max(Duration::from_millis(8));
+                                    deliver_at += rtt_stall;
+                                    hol_blocked_until = deliver_at;
+                                }
+                                if deliver_at <= now && tcp_fifo.is_empty() {
+                                    if stream.write_all(&frame).await.is_err() {
+                                        break;
+                                    }
+                                    let _ = stream.flush().await;
+                                } else {
+                                    tcp_fifo.push_back((deliver_at, frame));
+                                }
+                            } else {
+                                if stream.write_all(&frame).await.is_err() {
+                                    break;
+                                }
+                                let _ = stream.flush().await;
                             }
-                            let _ = stream.flush().await;
                         }
                         OutboundMediaPacket::UdpVideo { data } => {
                             if let (Some(sock), Some(dest)) = (&video_udp_sock, video_dest) {
-                                let _ = sock.send_to(&data, dest).await;
+                                if let Some(eng) = impairment.as_mut() {
+                                    if eng.should_drop() {
+                                        continue;
+                                    }
+                                    let delay = eng.next_delay();
+                                    if delay.is_zero() {
+                                        let _ = sock.send_to(&data, dest).await;
+                                    } else {
+                                        let sched = video_udp_sched
+                                            .get_or_insert_with(|| DelayedUdpSender::new(sock.clone()));
+                                        sched.send_after(delay, dest, data);
+                                    }
+                                } else {
+                                    let _ = sock.send_to(&data, dest).await;
+                                }
                             }
                         }
                         OutboundMediaPacket::UdpAudio { data } => {
                             if let (Some(sock), Some(dest)) = (&audio_udp_sock, audio_dest) {
-                                let _ = sock.send_to(&data, dest).await;
+                                if let Some(eng) = impairment.as_mut() {
+                                    if eng.should_drop() {
+                                        continue;
+                                    }
+                                    let delay = eng.next_delay();
+                                    if delay.is_zero() {
+                                        let _ = sock.send_to(&data, dest).await;
+                                    } else {
+                                        let sched = audio_udp_sched
+                                            .get_or_insert_with(|| DelayedUdpSender::new(sock.clone()));
+                                        sched.send_after(delay, dest, data);
+                                    }
+                                } else {
+                                    let _ = sock.send_to(&data, dest).await;
+                                }
                             }
                         }
                     }

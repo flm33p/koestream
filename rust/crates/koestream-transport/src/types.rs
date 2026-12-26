@@ -165,6 +165,39 @@ impl Default for SrtConfig {
     }
 }
 
+/// Deterministic packet loss, propagation delay, and jitter configuration for benchmarking.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct NetworkImpairment {
+    /// Deterministic packet loss rate in parts per million (e.g. `20_000` = 2.0%, `50_000` = 5.0%).
+    pub loss_ppm: u32,
+    /// Base one-way propagation delay in microseconds.
+    pub base_delay_us: u32,
+    /// Symmetric jitter amplitude (±jitter_us, clamped >= 0) in microseconds.
+    pub jitter_us: u32,
+    /// Deterministic PRNG seed.
+    pub seed: u64,
+}
+
+impl NetworkImpairment {
+    /// Creates a [`NetworkImpairment`] from human-readable percentage and millisecond values.
+    pub fn from_pct_ms(loss_pct: f64, base_delay_ms: f64, jitter_ms: f64, seed: u64) -> Self {
+        let loss_ppm = (loss_pct.clamp(0.0, 100.0) * 10_000.0).round() as u32;
+        let base_delay_us = (base_delay_ms.max(0.0) * 1_000.0).round() as u32;
+        let jitter_us = (jitter_ms.max(0.0) * 1_000.0).round() as u32;
+        Self {
+            loss_ppm,
+            base_delay_us,
+            jitter_us,
+            seed,
+        }
+    }
+
+    /// Returns `true` when no loss, delay, or jitter is configured.
+    pub fn is_noop(&self) -> bool {
+        self.loss_ppm == 0 && self.base_delay_us == 0 && self.jitter_us == 0
+    }
+}
+
 /// Complete transport configuration shared across protocols and control plane.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TransportConfig {
@@ -184,6 +217,9 @@ pub struct TransportConfig {
     pub webrtc: WebRtcConfig,
     pub rtsp: RtspConfig,
     pub srt: SrtConfig,
+    /// Optional deterministic network impairment used by `koestream-bench` and tests.
+    #[serde(default)]
+    pub impairment: Option<NetworkImpairment>,
 }
 
 impl Default for TransportConfig {
@@ -205,6 +241,7 @@ impl Default for TransportConfig {
             webrtc: WebRtcConfig::default(),
             rtsp: RtspConfig::default(),
             srt: SrtConfig::default(),
+            impairment: None,
         }
     }
 }

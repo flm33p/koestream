@@ -5,6 +5,7 @@ pub mod control;
 pub mod discovery;
 pub mod error;
 pub mod file_transfer;
+pub mod impairment;
 pub mod rtsp;
 pub mod srt;
 pub mod traits;
@@ -28,13 +29,16 @@ pub use file_transfer::{
     IncomingTransferRequest, TransferCompletionNotice, TransferDirection, TransferState,
     DEFAULT_CHUNK_SIZE,
 };
+pub use impairment::{
+    precise_sleep, DelayedUdpSender, ImpairmentEngine, ProxyImpairmentStats, UdpImpairmentProxy,
+};
 pub use rtsp::{build_sdp, parse_sdp, ParsedSdp, RtspTransport};
 pub use srt::SrtTransport;
 pub use traits::MediaTransport;
 pub use types::{
-    build_active_uri, ReceivedMedia, RtspConfig, RtspOpenAuth, RtspTransportMode,
-    RtspVersionPolicy, SrtConfig, StreamSessionInfo, StreamingProtocol, TransportConfig,
-    TransportStats, WebRtcConfig, WebRtcCongestionControl, WebRtcJitterTarget,
+    build_active_uri, NetworkImpairment, ReceivedMedia, RtspConfig, RtspOpenAuth,
+    RtspTransportMode, RtspVersionPolicy, SrtConfig, StreamSessionInfo, StreamingProtocol,
+    TransportConfig, TransportStats, WebRtcConfig, WebRtcCongestionControl, WebRtcJitterTarget,
 };
 pub use usb_adb::{parse_adb_devices_output, AdbDeviceInfo, UsbAdbManager};
 pub use webrtc::WebRtcTransport;
