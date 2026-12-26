@@ -2,21 +2,21 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:window_manager/window_manager.dart';
+import 'core/bridge/desktop_controller.dart';
+import 'core/bridge/koestream_client.dart';
+import 'core/bridge/mobile_controller.dart';
 import 'core/i18n/app_localizations.dart';
 import 'core/theme/koestream_theme.dart';
-import 'desktop/screens/desktop_shell.dart';
-import 'mobile/screens/mobile_server_screen.dart';
-import 'protocol/crypto_pairing_service.dart';
-import 'protocol/discovery_service.dart';
-import 'protocol/streaming_engine.dart';
-import 'package:window_manager/window_manager.dart';
+import 'features/devices/desktop_shell.dart';
+import 'features/mobile_server/mobile_server_screen.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  
+
   if (!kIsWeb && (Platform.isWindows || Platform.isLinux || Platform.isMacOS)) {
     await windowManager.ensureInitialized();
-    WindowOptions windowOptions = const WindowOptions(
+    const windowOptions = WindowOptions(
       size: Size(1280, 800),
       minimumSize: Size(800, 600),
       center: true,
@@ -29,16 +29,20 @@ void main() async {
       await windowManager.focus();
     });
   }
-  
+
   runApp(const KoeStreamApp());
 }
 
-/// Root Application Widget for KoeStream.
-/// Automatically mounts:
-/// - [MobileServerScreen] when running on Android.
-/// - [DesktopShell] when running on Windows or Linux.
+/// Root Application Widget for KoeStream backed by `koestream-ffi` (Rust Core).
 class KoeStreamApp extends StatefulWidget {
-  const KoeStreamApp({super.key});
+  final KoeStreamBackend? backend;
+  final bool? forceMobile;
+
+  const KoeStreamApp({
+    super.key,
+    this.backend,
+    this.forceMobile,
+  });
 
   @override
   State<KoeStreamApp> createState() => _KoeStreamAppState();
@@ -46,15 +50,17 @@ class KoeStreamApp extends StatefulWidget {
 
 class _KoeStreamAppState extends State<KoeStreamApp> {
   final AppPreferencesController _prefs = AppPreferencesController();
-  final CryptoPairingService _cryptoService = CryptoPairingService();
-  final DiscoveryService _discoveryService = DiscoveryService();
-  late final StreamingEngine _streamingEngine =
-      StreamingEngine(cryptoService: _cryptoService);
+  late final KoeStreamBackend _backend =
+      widget.backend ?? RustKoeStreamBackend();
+  late final DesktopController _desktopController =
+      DesktopController(backend: _backend);
+  late final MobileController _mobileController =
+      MobileController(backend: _backend);
 
   @override
   void dispose() {
-    _streamingEngine.dispose();
-    _discoveryService.dispose();
+    _desktopController.dispose();
+    _mobileController.dispose();
     _prefs.dispose();
     super.dispose();
   }
@@ -64,7 +70,7 @@ class _KoeStreamAppState extends State<KoeStreamApp> {
     return AnimatedBuilder(
       animation: _prefs,
       builder: (context, _) {
-        final isMobile = !kIsWeb && Platform.isAndroid;
+        final isMobile = widget.forceMobile ?? (!kIsWeb && Platform.isAndroid);
         return MaterialApp(
           title: 'KoeStream',
           debugShowCheckedModeBanner: false,
@@ -82,14 +88,11 @@ class _KoeStreamAppState extends State<KoeStreamApp> {
           home: isMobile
               ? MobileServerScreen(
                   prefsController: _prefs,
-                  cryptoService: _cryptoService,
-                  discoveryService: _discoveryService,
+                  controller: _mobileController,
                 )
               : DesktopShell(
                   prefsController: _prefs,
-                  cryptoService: _cryptoService,
-                  discoveryService: _discoveryService,
-                  streamingEngine: _streamingEngine,
+                  controller: _desktopController,
                 ),
         );
       },

@@ -4,6 +4,7 @@ members = [
     "crates/koestream-crypto",
     "crates/koestream-media",
     "crates/koestream-transport",
+    "crates/koestream-ffi",
 ]
 
 [workspace.package]
@@ -58,3 +59,4 @@ futures-util = "0.3"
 socket2 = "0.6"
 tracing = "0.1"
 async-trait = "0.1"
+flutter_rust_bridge = "=2.13.0"

@@ -1,0 +1,4 @@
+rust_input: crate::api
+rust_root: rust/crates/koestream-ffi
+dart_output: lib/core/bridge
+dart_entrypoint_class_name: RustLib

@@ -1,0 +1,34 @@
+[package]
+name = "koestream-ffi"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "flutter_rust_bridge v2 control/telemetry/preview API and Android JNI bridge for KoeStream."
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[lints.rust]
+unsafe_code = "allow"
+
+[lints.clippy]
+all = "warn"
+
+[dependencies]
+koestream-crypto = { path = "../koestream-crypto" }
+koestream-media = { path = "../koestream-media" }
+koestream-transport = { path = "../koestream-transport" }
+
+flutter_rust_bridge.workspace = true
+tokio.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+chrono.workspace = true
+hex.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

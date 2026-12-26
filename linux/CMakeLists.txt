@@ -121,6 +121,19 @@ install(CODE "
 install(DIRECTORY "${PROJECT_BUILD_DIR}/${FLUTTER_ASSET_DIR_NAME}"
   DESTINATION "${INSTALL_BUNDLE_DATA_DIR}" COMPONENT Runtime)
 
+# Bundle libkoestream_ffi.so when built by Cargo
+set(KOESTREAM_FFI_SO_RELEASE "${CMAKE_CURRENT_SOURCE_DIR}/../rust/target/release/libkoestream_ffi.so")
+set(KOESTREAM_FFI_SO_DEBUG "${CMAKE_CURRENT_SOURCE_DIR}/../rust/target/debug/libkoestream_ffi.so")
+if(EXISTS "${KOESTREAM_FFI_SO_RELEASE}")
+  install(FILES "${KOESTREAM_FFI_SO_RELEASE}"
+    DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"
+    COMPONENT Runtime)
+elseif(EXISTS "${KOESTREAM_FFI_SO_DEBUG}")
+  install(FILES "${KOESTREAM_FFI_SO_DEBUG}"
+    DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"
+    COMPONENT Runtime)
+endif()
+
 # Install the AOT library on non-Debug builds only.
 if(NOT CMAKE_BUILD_TYPE MATCHES "Debug")
   install(FILES "${AOT_LIBRARY}" DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"

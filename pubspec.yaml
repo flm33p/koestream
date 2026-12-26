@@ -16,15 +16,15 @@ dependencies:
   flutter_localizations:
     sdk: flutter
 
-  # Cryptography & Zero-Trust Pairing (X25519 ECDH, HKDF-SHA256, ChaCha20-Poly1305, HMAC)
-  cryptography: ^2.7.0
+  # Rust Core FFI Bridge (flutter_rust_bridge v2)
+  flutter_rust_bridge: ^2.13.0
 
   # QR Generator (Scanner uses native Camera2 + ZXing in NativeMediaEngine.kt)
   qr_flutter: ^4.1.0
 
   # Desktop Integration (System Tray, Window Management)
   window_manager: ^0.5.2
-  tray_manager: ^0.8.0
+  tray_manager: ^0.5.3
 
 dev_dependencies:
   flutter_test:
@@ -38,4 +38,3 @@ flutter:
     - lib/core/i18n/locales/es.json
     - assets/icon.png
     - windows/runner/resources/app_icon.ico
-    - tools/vcam/UnityCaptureFilter64.dll
