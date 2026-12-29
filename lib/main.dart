@@ -15,19 +15,15 @@ void main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
   if (!kIsWeb && (Platform.isWindows || Platform.isLinux || Platform.isMacOS)) {
-    await windowManager.ensureInitialized();
-    const windowOptions = WindowOptions(
-      size: Size(1280, 800),
-      minimumSize: Size(800, 600),
-      center: true,
-      backgroundColor: Colors.transparent,
-      skipTaskbar: false,
-      titleBarStyle: TitleBarStyle.normal,
-    );
-    windowManager.waitUntilReadyToShow(windowOptions, () async {
-      await windowManager.show();
-      await windowManager.focus();
-    });
+    final window = WindowManager.instance.getCurrent();
+    if (window != null) {
+      window.title = 'KoeStream';
+      window.setSize(const Size(1280, 800).toNative(), false);
+      window.minimumSize = const Size(800, 600).toNative();
+      window.center();
+      window.show();
+      window.focus();
+    }
   }
 
   runApp(const KoeStreamApp());
@@ -56,6 +52,12 @@ class _KoeStreamAppState extends State<KoeStreamApp> {
       DesktopController(backend: _backend);
   late final MobileController _mobileController =
       MobileController(backend: _backend);
+
+  @override
+  void initState() {
+    super.initState();
+    _prefs.load();
+  }
 
   @override
   void dispose() {

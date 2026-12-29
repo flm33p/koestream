@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -83,6 +85,31 @@ class _AppLocalizationsDelegate
   bool shouldReload(_AppLocalizationsDelegate old) => false;
 }
 
+/// Resolves the app-private files directory dynamically on Android (multi-user safe).
+class AndroidAppPaths {
+  static const MethodChannel _channel =
+      MethodChannel('com.koestream.server/native');
+  static String? _cachedFilesDir;
+
+  static String? get cachedFilesDir => _cachedFilesDir;
+
+  static Future<String?> resolveFilesDir() async {
+    if (_cachedFilesDir != null) return _cachedFilesDir;
+    if (kIsWeb ||
+        !Platform.isAndroid ||
+        Platform.environment.containsKey('FLUTTER_TEST')) {
+      return null;
+    }
+    try {
+      final dir = await _channel.invokeMethod<String>('getAppFilesDir');
+      if (dir != null && dir.isNotEmpty) {
+        _cachedFilesDir = dir;
+      }
+    } catch (_) {}
+    return _cachedFilesDir;
+  }
+}
+
 /// Controller for hot-swapping languages, theme mode, and primary accent color at runtime.
 class AppPreferencesController extends ChangeNotifier {
   Locale? _overrideLocale; // null = follow system locale
@@ -102,6 +129,63 @@ class AppPreferencesController extends ChangeNotifier {
     return const Locale('en');
   }
 
+  File? _prefsFile() {
+    if (kIsWeb || Platform.environment.containsKey('FLUTTER_TEST')) {
+      return null;
+    }
+    if (Platform.isAndroid) {
+      final base =
+          AndroidAppPaths.cachedFilesDir ?? '/data/user/0/com.koestream/files';
+      return File('$base/app_prefs.json');
+    }
+    if (Platform.isWindows) {
+      final appData = Platform.environment['APPDATA'];
+      if (appData == null || appData.isEmpty) return null;
+      return File('$appData\\KoeStream\\app_prefs.json');
+    }
+    final home = Platform.environment['HOME'];
+    if (home == null || home.isEmpty) return null;
+    return File('$home/.config/koestream/app_prefs.json');
+  }
+
+  Future<void> load() async {
+    try {
+      if (!kIsWeb && Platform.isAndroid) {
+        await AndroidAppPaths.resolveFilesDir();
+      }
+      final file = _prefsFile();
+      if (file == null || !await file.exists()) return;
+      final map = json.decode(await file.readAsString());
+      if (map is! Map<String, dynamic>) return;
+      final lang = map['language']?.toString();
+      if (lang == null || lang == 'auto') {
+        _overrideLocale = null;
+      } else if (AppLocalizations.supportedLanguageCodes.contains(lang)) {
+        _overrideLocale = Locale(lang);
+      }
+      final theme = map['themeMode']?.toString();
+      if (theme == 'light') {
+        _themeMode = ThemeMode.light;
+      } else if (theme == 'dark') {
+        _themeMode = ThemeMode.dark;
+      }
+      notifyListeners();
+    } catch (_) {}
+  }
+
+  Future<void> _save() async {
+    try {
+      final file = _prefsFile();
+      if (file == null) return;
+      await file.parent.create(recursive: true);
+      final encoded = json.encode({
+        'language': _overrideLocale?.languageCode ?? 'auto',
+        'themeMode': _themeMode == ThemeMode.light ? 'light' : 'dark',
+      });
+      await file.writeAsString(encoded);
+    } catch (_) {}
+  }
+
   void setLanguage(String? languageCode) {
     if (languageCode == null || languageCode == 'auto') {
       _overrideLocale = null;
@@ -109,17 +193,20 @@ class AppPreferencesController extends ChangeNotifier {
       _overrideLocale = Locale(languageCode);
     }
     notifyListeners();
+    unawaited(_save());
   }
 
   void toggleThemeMode() {
     _themeMode =
         _themeMode == ThemeMode.dark ? ThemeMode.light : ThemeMode.dark;
     notifyListeners();
+    unawaited(_save());
   }
 
   void setThemeMode(ThemeMode mode) {
     _themeMode = mode;
     notifyListeners();
+    unawaited(_save());
   }
 
   void setAccentColor(Color color) {

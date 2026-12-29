@@ -155,6 +155,22 @@ fn resolve_local_candidate_ip(advertised_ip: &str, bound_addr: SocketAddr) -> So
     }
 }
 
+async fn resolve_outbound_local_ip(remote: SocketAddr) -> std::net::IpAddr {
+    if remote.ip().is_loopback() {
+        return remote.ip();
+    }
+    if let Ok(sock) = UdpSocket::bind("0.0.0.0:0").await {
+        if sock.connect(remote).await.is_ok() {
+            if let Ok(local) = sock.local_addr() {
+                if !local.ip().is_unspecified() {
+                    return local.ip();
+                }
+            }
+        }
+    }
+    "127.0.0.1".parse().expect("valid ip")
+}
+
 fn find_video_pt(rtc: &Rtc, _mid: Mid) -> Option<Pt> {
     rtc.codec_config()
         .find(|p| p.spec().codec.is_video())
@@ -334,7 +350,7 @@ async fn accept_webrtc_offer(
                 }
                 recv = udp.recv_from(&mut buf) => {
                     if let Ok((n, source)) = recv {
-                        let destination = udp.local_addr().unwrap_or(cand_addr);
+                        let destination = cand_addr;
                         if let Ok(contents) = buf[..n].try_into() {
                             let recv = Receive {
                                 proto: Protocol::Udp,
@@ -540,16 +556,39 @@ impl MediaTransport for WebRtcTransport {
         session: Option<StreamSessionInfo>,
     ) -> Result<(), TransportError> {
         let is_pqc = target_uri.starts_with("koestream+webrtc://");
-        let udp_bind = if target_uri.contains("127.0.0.1") {
-            "127.0.0.1:0"
+        let (target_addr, whep_host_port, whep_path) = if is_pqc {
+            let host_port = target_uri
+                .trim_start_matches("koestream+webrtc://")
+                .split('/')
+                .next()
+                .unwrap_or("");
+            let addr: SocketAddr = host_port.parse().map_err(|e| {
+                TransportError::InvalidConfig(format!("invalid koestream+webrtc addr: {e}"))
+            })?;
+            (addr, host_port.to_string(), String::new())
         } else {
-            "0.0.0.0:0"
+            let stripped = target_uri.strip_prefix("http://").ok_or_else(|| {
+                TransportError::InvalidConfig(format!("unsupported WHEP URI: {target_uri}"))
+            })?;
+            let (host_port, path) = match stripped.split_once('/') {
+                Some((hp, p)) => (hp, format!("/{p}")),
+                None => (stripped, "/whep".to_string()),
+            };
+            let addr: SocketAddr = host_port
+                .parse()
+                .map_err(|e| TransportError::InvalidConfig(format!("invalid WHEP host: {e}")))?;
+            (addr, host_port.to_string(), path)
         };
-        let udp = Arc::new(UdpSocket::bind(udp_bind).await?);
-        let local_addr = udp.local_addr()?;
+
+        let local_ip = resolve_outbound_local_ip(target_addr).await;
+        let udp = match UdpSocket::bind(SocketAddr::new(local_ip, 0)).await {
+            Ok(s) => Arc::new(s),
+            Err(_) => Arc::new(UdpSocket::bind("0.0.0.0:0").await?),
+        };
+        let cand_addr = SocketAddr::new(local_ip, udp.local_addr()?.port());
 
         let mut rtc = build_rtc_config(&self.config, false).build(Instant::now());
-        let cand = Candidate::host(local_addr, "udp")
+        let cand = Candidate::host(cand_addr, "udp")
             .map_err(|e| TransportError::WebRtc(format!("invalid client ICE candidate: {e}")))?;
         rtc.add_local_candidate(cand);
 
@@ -570,37 +609,19 @@ impl MediaTransport for WebRtcTransport {
             let sess = session.as_ref().ok_or_else(|| {
                 TransportError::Forbidden("ZeroTrustPqc WebRTC requires StreamSessionInfo".into())
             })?;
-            let host_port = target_uri
-                .trim_start_matches("koestream+webrtc://")
-                .split('/')
-                .next()
-                .unwrap_or("");
-            let addr: SocketAddr = host_port.parse().map_err(|e| {
-                TransportError::InvalidConfig(format!("invalid koestream+webrtc addr: {e}"))
-            })?;
-            let client = ControlClient::new(addr, sess.cert_sha256);
+            let client = ControlClient::new(target_addr, sess.cert_sha256);
             let (ans, _loc) = client
                 .exchange_webrtc_offer(&sess.session_token, &offer_sdp)
                 .await?;
             ans
         } else {
             // Standard Open WHEP HTTP POST
-            let stripped = target_uri.strip_prefix("http://").ok_or_else(|| {
-                TransportError::InvalidConfig(format!("unsupported WHEP URI: {target_uri}"))
-            })?;
-            let (host_port, path) = match stripped.split_once('/') {
-                Some((hp, p)) => (hp, format!("/{p}")),
-                None => (stripped, "/whep".to_string()),
-            };
-            let addr: SocketAddr = host_port
-                .parse()
-                .map_err(|e| TransportError::InvalidConfig(format!("invalid WHEP host: {e}")))?;
-            let mut tcp = TcpStream::connect(addr).await?;
+            let mut tcp = TcpStream::connect(target_addr).await?;
             let resp = send_http_over_stream(
                 &mut tcp,
                 "POST",
-                &path,
-                host_port,
+                &whep_path,
+                &whep_host_port,
                 &[("Content-Type", "application/sdp")],
                 offer_sdp.as_bytes(),
             )
@@ -612,7 +633,7 @@ impl MediaTransport for WebRtcTransport {
                 )));
             }
             self.whep_resource_path = resp.header("location").map(|s| s.to_string());
-            self.whep_server_addr = Some(addr);
+            self.whep_server_addr = Some(target_addr);
             String::from_utf8(resp.body)
                 .map_err(|_| TransportError::WebRtc("invalid UTF-8 WHEP answer".into()))?
         };
@@ -813,7 +834,7 @@ impl MediaTransport for WebRtcTransport {
                                 let recv = Receive {
                                     proto: Protocol::Udp,
                                     source,
-                                    destination: local_addr,
+                                    destination: cand_addr,
                                     contents,
                                 };
                                 let _ = rtc.handle_input(Input::Receive(Instant::now(), recv));

@@ -17,8 +17,14 @@
 #include <windows.h>
 #include <mmdeviceapi.h>
 #include <audioclient.h>
+#include <mmreg.h>
 #include <functiondiscoverykeys_devpkey.h>
 #pragma comment(lib, "ole32.lib")
+
+// KSDATAFORMAT_SUBTYPE_IEEE_FLOAT = {00000003-0000-0010-8000-00aa00389b71}
+static const GUID kSubTypeIeeeFloat = {
+    0x00000003, 0x0000, 0x0010, { 0x80, 0x00, 0x00, 0xaa, 0x00, 0x38, 0x9b, 0x71 }
+};
 #else
 #define KOESTREAM_EXPORT extern "C" __attribute__((visibility("default")))
 #endif
@@ -37,14 +43,17 @@ struct WasapiAudioContext {
     IAudioRenderClient* p_render_client;
     UINT32 buffer_frame_count;
     int active_sample_rate;
-    int active_channels;
+    int input_channels;
+    int mix_channels;
+    bool mix_is_float;
+    int mix_bits_per_sample;
     bool active;
     char current_device_id[256];
 };
 
 static std::mutex g_audio_mutex;
 static WasapiAudioContext g_audio = {
-    false, NULL, NULL, NULL, 0, 48000, 1, false, { 0 }
+    false, NULL, NULL, NULL, 0, 48000, 1, 1, false, 16, false, { 0 }
 };
 
 static void wide_to_utf8(const WCHAR* wstr, char* out, int max_out) {
@@ -150,7 +159,10 @@ static void close_output_unlocked() {
     }
     g_audio.buffer_frame_count = 0;
     g_audio.active_sample_rate = 48000;
-    g_audio.active_channels = 1;
+    g_audio.input_channels = 1;
+    g_audio.mix_channels = 1;
+    g_audio.mix_is_float = false;
+    g_audio.mix_bits_per_sample = 16;
     g_audio.current_device_id[0] = '\0';
     if (g_audio.com_initialized) {
         CoUninitialize();
@@ -227,6 +239,10 @@ KOESTREAM_EXPORT int koestream_audio_list_outputs(char* out_json, int max_len) {
 
         pDev->Release();
 
+        if (contains_icase(nameUtf8, "16ch")) {
+            continue;
+        }
+
         if (idEsc[0] != '\0' && pos + 64 < max_len) {
             int written = snprintf(
                 out_json + pos,
@@ -265,7 +281,7 @@ KOESTREAM_EXPORT int koestream_audio_open_output(const char* device_id, int samp
     if (g_audio.active &&
         strcmp(g_audio.current_device_id, reqId) == 0 &&
         g_audio.active_sample_rate == targetRate &&
-        g_audio.active_channels == targetChannels) {
+        g_audio.input_channels == targetChannels) {
         return 0;
     }
 
@@ -393,9 +409,13 @@ KOESTREAM_EXPORT int koestream_audio_open_output(const char* device_id, int samp
     wfx.nAvgBytesPerSec = wfx.nSamplesPerSec * wfx.nBlockAlign;
     wfx.cbSize = 0;
 
-    // 60 ms low-latency ring buffer with automatic WASAPI sample-rate & channel conversion
+    // 60 ms low-latency ring buffer with automatic WASAPI sample-rate & channel conversion.
+    // Fallback chain: requested mono/stereo 16-bit -> stereo 16-bit -> device native mix format.
     REFERENCE_TIME hnsRequestedDuration = 600000;
     DWORD streamFlags = AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY;
+    int negotiatedMixChannels = targetChannels;
+    bool negotiatedIsFloat = false;
+    int negotiatedBits = 16;
 
     hr = pClient->Initialize(
         AUDCLNT_SHAREMODE_SHARED,
@@ -405,6 +425,50 @@ KOESTREAM_EXPORT int koestream_audio_open_output(const char* device_id, int samp
         &wfx,
         NULL
     );
+
+    if (FAILED(hr) && targetChannels == 1) {
+        WAVEFORMATEX wfxStereo = wfx;
+        wfxStereo.nChannels = 2;
+        wfxStereo.nBlockAlign = (WORD)((wfxStereo.nChannels * wfxStereo.wBitsPerSample) / 8);
+        wfxStereo.nAvgBytesPerSec = wfxStereo.nSamplesPerSec * wfxStereo.nBlockAlign;
+        hr = pClient->Initialize(
+            AUDCLNT_SHAREMODE_SHARED,
+            streamFlags,
+            hnsRequestedDuration,
+            0,
+            &wfxStereo,
+            NULL
+        );
+        if (SUCCEEDED(hr)) {
+            negotiatedMixChannels = 2;
+        }
+    }
+
+    if (FAILED(hr)) {
+        WAVEFORMATEX* pMixFmt = NULL;
+        if (SUCCEEDED(pClient->GetMixFormat(&pMixFmt)) && pMixFmt) {
+            hr = pClient->Initialize(
+                AUDCLNT_SHAREMODE_SHARED,
+                0,
+                hnsRequestedDuration,
+                0,
+                pMixFmt,
+                NULL
+            );
+            if (SUCCEEDED(hr)) {
+                negotiatedMixChannels = (int)pMixFmt->nChannels;
+                negotiatedBits = (int)pMixFmt->wBitsPerSample;
+                if (pMixFmt->wFormatTag == WAVE_FORMAT_IEEE_FLOAT) {
+                    negotiatedIsFloat = true;
+                } else if (pMixFmt->wFormatTag == WAVE_FORMAT_EXTENSIBLE &&
+                           pMixFmt->cbSize >= 22) {
+                    WAVEFORMATEXTENSIBLE* pExt = (WAVEFORMATEXTENSIBLE*)pMixFmt;
+                    negotiatedIsFloat = (memcmp(&pExt->SubFormat, &kSubTypeIeeeFloat, sizeof(GUID)) == 0);
+                }
+            }
+            CoTaskMemFree(pMixFmt);
+        }
+    }
 
     if (FAILED(hr)) {
         pClient->Release();
@@ -432,7 +496,10 @@ KOESTREAM_EXPORT int koestream_audio_open_output(const char* device_id, int samp
     g_audio.p_render_client = pRender;
     g_audio.buffer_frame_count = bufferFrameCount;
     g_audio.active_sample_rate = targetRate;
-    g_audio.active_channels = targetChannels;
+    g_audio.input_channels = targetChannels;
+    g_audio.mix_channels = negotiatedMixChannels > 0 ? negotiatedMixChannels : 1;
+    g_audio.mix_is_float = negotiatedIsFloat;
+    g_audio.mix_bits_per_sample = negotiatedBits;
     g_audio.active = true;
     strncpy_s(g_audio.current_device_id, sizeof(g_audio.current_device_id), reqId, _TRUNCATE);
 
@@ -466,8 +533,9 @@ KOESTREAM_EXPORT double koestream_audio_push_pcm(
         g_audio.p_audio_client &&
         g_audio.p_render_client &&
         volume_gain > 0.001) {
-        int channels = g_audio.active_channels > 0 ? g_audio.active_channels : 1;
-        UINT32 incomingFrames = (UINT32)(sample_count / channels);
+        int inCh = g_audio.input_channels > 0 ? g_audio.input_channels : 1;
+        int outCh = g_audio.mix_channels > 0 ? g_audio.mix_channels : 1;
+        UINT32 incomingFrames = (UINT32)(sample_count / inCh);
         UINT32 numFramesPadding = 0;
         if (SUCCEEDED(g_audio.p_audio_client->GetCurrentPadding(&numFramesPadding))) {
             UINT32 availableFrames = (g_audio.buffer_frame_count > numFramesPadding)
@@ -477,16 +545,50 @@ KOESTREAM_EXPORT double koestream_audio_push_pcm(
             if (framesToWrite > 0) {
                 BYTE* pData = NULL;
                 if (SUCCEEDED(g_audio.p_render_client->GetBuffer(framesToWrite, &pData)) && pData) {
-                    int16_t* dst = (int16_t*)pData;
-                    int totalSamples = (int)(framesToWrite * (UINT32)channels);
-                    if (fabs(volume_gain - 1.0) < 0.01) {
-                        memcpy(dst, pcm_samples, (size_t)totalSamples * sizeof(int16_t));
+                    if (g_audio.mix_is_float) {
+                        float* dst = (float*)pData;
+                        for (UINT32 f = 0; f < framesToWrite; f++) {
+                            for (int c = 0; c < outCh; c++) {
+                                float val = 0.0f;
+                                if (c < inCh) {
+                                    val = ((float)pcm_samples[f * inCh + c] / 32768.0f) * (float)volume_gain;
+                                } else if (inCh == 1 && c == 1) {
+                                    val = ((float)pcm_samples[f] / 32768.0f) * (float)volume_gain;
+                                }
+                                if (val > 1.0f) val = 1.0f;
+                                if (val < -1.0f) val = -1.0f;
+                                dst[f * outCh + c] = val;
+                            }
+                        }
+                    } else if (g_audio.mix_bits_per_sample == 32) {
+                        int32_t* dst = (int32_t*)pData;
+                        for (UINT32 f = 0; f < framesToWrite; f++) {
+                            for (int c = 0; c < outCh; c++) {
+                                double scaled = 0.0;
+                                if (c < inCh) {
+                                    scaled = (double)pcm_samples[f * inCh + c] * volume_gain;
+                                } else if (inCh == 1 && c == 1) {
+                                    scaled = (double)pcm_samples[f] * volume_gain;
+                                }
+                                if (scaled > 32767.0) scaled = 32767.0;
+                                if (scaled < -32768.0) scaled = -32768.0;
+                                dst[f * outCh + c] = ((int32_t)scaled) << 16;
+                            }
+                        }
                     } else {
-                        for (int i = 0; i < totalSamples; i++) {
-                            double scaled = (double)pcm_samples[i] * volume_gain;
-                            if (scaled > 32767.0) scaled = 32767.0;
-                            if (scaled < -32768.0) scaled = -32768.0;
-                            dst[i] = (int16_t)scaled;
+                        int16_t* dst = (int16_t*)pData;
+                        for (UINT32 f = 0; f < framesToWrite; f++) {
+                            for (int c = 0; c < outCh; c++) {
+                                double scaled = 0.0;
+                                if (c < inCh) {
+                                    scaled = (double)pcm_samples[f * inCh + c] * volume_gain;
+                                } else if (inCh == 1 && c == 1) {
+                                    scaled = (double)pcm_samples[f] * volume_gain;
+                                }
+                                if (scaled > 32767.0) scaled = 32767.0;
+                                if (scaled < -32768.0) scaled = -32768.0;
+                                dst[f * outCh + c] = (int16_t)scaled;
+                            }
                         }
                     }
                     g_audio.p_render_client->ReleaseBuffer(framesToWrite, 0);

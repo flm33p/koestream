@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:koestream/core/bridge/desktop_controller.dart';
+import 'package:koestream/core/bridge/koestream_client.dart';
 import 'package:koestream/core/i18n/app_localizations.dart';
 import 'package:koestream/core/theme/koestream_theme.dart';
 import 'package:koestream/features/devices/desktop_shell.dart';
@@ -47,8 +48,6 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // USB PQC toggle exists on Devices tab
-    expect(find.byKey(const Key('usb_require_pqc_switch')), findsOneWidget);
     expect(backend.previewEnabled, isFalse);
 
     // Open QR pairing modal
@@ -59,20 +58,107 @@ void main() {
     await tester.tap(find.text('OK'));
     await tester.pumpAndSettle();
 
-    // Switching to A/V Monitor enables preview frames
+    // Switching to A/V Monitor enables preview frames and shows VCam/Audio status strip
     await tester.tap(find.text('Test Audio & Video'));
     await tester.pumpAndSettle();
     expect(backend.previewEnabled, isTrue);
+    expect(find.byKey(const Key('av_monitor_status_strip')), findsOneWidget);
 
-    // Switching to File Share disables preview frames and shows always-on PQC badge
+    // Switching to File Share disables preview frames and shows always-on PQC badge + inline clipboard composer
     await tester.tap(find.text('Share Files'));
     await tester.pumpAndSettle();
     expect(backend.previewEnabled, isFalse);
     expect(find.byKey(const Key('file_share_pqc_badge')), findsOneWidget);
+    expect(find.byKey(const Key('clipboard_text_input')), findsOneWidget);
 
-    // Switching to Settings shows switches
+    // Switching to Settings shows switches including USB security, confirmation, and auto-connect toggles
     await tester.tap(find.text('Settings'));
     await tester.pumpAndSettle();
-    expect(find.byType(SwitchListTile), findsWidgets);
+    expect(find.byKey(const Key('usb_require_pqc_switch')), findsOneWidget);
+    expect(find.byKey(const Key('confirm_before_receiving_switch')), findsOneWidget);
+    expect(find.byKey(const Key('auto_connect_paired_switch')), findsOneWidget);
+    expect(find.byKey(const Key('open_vbcable_btn')), findsOneWidget);
+    expect(find.byKey(const Key('install_voicemeeter_winget_btn')), findsOneWidget);
+    expect(find.byType(Switch), findsWidgets);
+  });
+
+  test('DesktopController auto-connects paired phones and suppresses loop on manual disconnect', () async {
+    final backend = FakeKoeStreamBackend();
+    final controller = DesktopController(backend: backend);
+    addTearDown(() {
+      controller.dispose();
+      backend.dispose();
+    });
+
+    await controller.initialize();
+    await backend.pairWithRemotePc(qrUri: 'koestream://pair?data=test');
+
+    const pairedDev = FfiDiscoveredDevice(
+      deviceId: 'paired-pc',
+      displayName: 'Studio Phone',
+      ip: '192.168.1.99',
+      controlPort: 8765,
+      protocol: FfiStreamingProtocol.webRtc,
+      securityMode: FfiSecurityMode.zeroTrustPqc,
+      pingMs: 2,
+      source: 'udp_beacon',
+    );
+
+    // 1. Paired device appears -> auto-connects
+    backend.emitDiscoveredDevices([pairedDev]);
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    expect(controller.connectedEndpoint, '192.168.1.99:8765');
+
+    // 2. Manual disconnect -> stays disconnected while beacon continues
+    await controller.disconnect();
+    expect(controller.connectedEndpoint, isNull);
+    backend.emitDiscoveredDevices([pairedDev]);
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    expect(controller.connectedEndpoint, isNull);
+
+    // 3. Device leaves and returns -> auto-connects again
+    backend.emitDiscoveredDevices(const []);
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    backend.emitDiscoveredDevices([pairedDev]);
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    expect(controller.connectedEndpoint, '192.168.1.99:8765');
+  });
+
+  test('DesktopController auto-reconnects after unexpected telemetry micro-drop', () async {
+    final backend = FakeKoeStreamBackend();
+    final controller = DesktopController(backend: backend);
+    addTearDown(() {
+      controller.dispose();
+      backend.dispose();
+    });
+
+    await controller.initialize();
+    await backend.pairWithRemotePc(qrUri: 'koestream://pair?data=test');
+
+    const pairedDev = FfiDiscoveredDevice(
+      deviceId: 'paired-pc',
+      displayName: 'Studio Phone',
+      ip: '192.168.1.99',
+      controlPort: 8765,
+      protocol: FfiStreamingProtocol.webRtc,
+      securityMode: FfiSecurityMode.zeroTrustPqc,
+      pingMs: 2,
+      source: 'udp_beacon',
+    );
+
+    backend.emitDiscoveredDevices([pairedDev]);
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    expect(controller.connectedEndpoint, '192.168.1.99:8765');
+
+    // Simulate active telemetry then unexpected Wi-Fi drop (no new discovery event)
+    backend.emitTelemetry(connected: true);
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    backend.emitTelemetry(connected: false);
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(controller.connectedEndpoint, isNull);
+
+    // Wait past the 1500ms micro-drop reconnect delay
+    await Future<void>.delayed(const Duration(milliseconds: 1700));
+    expect(controller.connectedEndpoint, '192.168.1.99:8765');
   });
 }

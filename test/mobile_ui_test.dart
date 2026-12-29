@@ -46,42 +46,102 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // Default preset is videoCall -> WebRTC Zero-Trust PQC
-    expect(find.byKey(const Key('webrtc_options_section')), findsOneWidget);
-    expect(
-      find.text('koestream+webrtc://192.168.1.42:8765'),
-      findsOneWidget,
-    );
+    // Default preset is videoCall -> WebRTC Zero-Trust PQC shows lock icon (no E2EE text)
+    expect(find.byKey(const Key('mobile_encrypted_lock_icon')), findsOneWidget);
+    expect(find.text('E2EE'), findsNothing);
+    expect(find.byKey(const Key('mobile_config_sheet_btn')), findsNothing);
 
     // Start server
     await tester.tap(find.byKey(const Key('mobile_server_toggle_btn')));
     await tester.pumpAndSettle();
     expect(backend.serverRunning, isTrue);
 
-    // Switch to Open mode -> shows RFC 8827 badge and WHEP URI
+    // Open configuration sheet from the bottom row (Essential visible, Advanced collapsed)
+    await tester.tap(find.byKey(const Key('mobile_advanced_config_row')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('webrtc_options_section')), findsNothing);
+
+    // Switch to Open mode (in Essential) -> shows RFC 8827 badge and hides lock icon on AppBar
+    await tester.ensureVisible(find.text('Open / External'));
     await tester.tap(find.text('Open / External'));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('webrtc_rfc8827_badge')), findsOneWidget);
-    expect(find.text('http://192.168.1.42:8768/whep'), findsOneWidget);
+    expect(find.byKey(const Key('mobile_encrypted_lock_icon')), findsNothing);
+
+    // Expand Advanced Options accordion
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('mobile_advanced_accordion')),
+      200,
+      scrollable: find
+          .descendant(
+            of: find.byType(ListView),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
+    await tester.drag(find.byType(ListView), const Offset(0, -180));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(
+      find.byKey(const Key('mobile_advanced_accordion')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('mobile_advanced_accordion')));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('webrtc_options_section')),
+      200,
+      scrollable: find
+          .descendant(
+            of: find.byType(ListView),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
+    expect(find.byKey(const Key('webrtc_options_section')), findsOneWidget);
 
     // Switch protocol to RTSP
+    await tester.drag(find.byType(ListView), const Offset(0, -180));
+    await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('RTSP'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('RTSP'));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('rtsp_options_section')), findsOneWidget);
-    expect(find.text('rtsp://192.168.1.42:8554/live'), findsOneWidget);
 
     // Switch protocol to SRT
+    await tester.ensureVisible(find.text('SRT'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('SRT'));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('srt_options_section')), findsOneWidget);
+
+    // Verify updated SRT URI in Network tools
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('mobile_active_uri_text')),
+      300,
+      scrollable: find
+          .descendant(
+            of: find.byType(ListView),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
     expect(
       find.text('srt://192.168.1.42:9000?mode=caller&latency=40'),
       findsOneWidget,
     );
 
-    // OLED Black Curtain toggles on and unlocks via double-tap
-    await tester.ensureVisible(find.byKey(const Key('oled_curtain_btn')));
+    // OLED Black Curtain (inside Advanced section) closes sheet and unlocks via double-tap
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('oled_curtain_btn')),
+      300,
+      scrollable: find
+          .descendant(
+            of: find.byType(ListView),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
     await tester.tap(find.byKey(const Key('oled_curtain_btn')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('oled_curtain_overlay')), findsOneWidget);
@@ -91,5 +151,54 @@ void main() {
     await tester.tap(find.byKey(const Key('oled_curtain_overlay')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('oled_curtain_overlay')), findsNothing);
+
+    // Open File Share sheet from home screen
+    await tester.tap(find.byKey(const Key('mobile_file_share_row')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('clipboard_text_input')), findsOneWidget);
+    Navigator.of(tester.element(find.byKey(const Key('clipboard_text_input'))))
+        .pop();
+    await tester.pumpAndSettle();
+
+    // Open Trusted Peers sheet and verify Pair PC action lives inside it
+    await tester.tap(find.byKey(const Key('mobile_trusted_peers_row')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('trusted_sheet_pair_pc_btn')), findsOneWidget);
+    Navigator.of(
+      tester.element(find.byKey(const Key('trusted_sheet_pair_pc_btn'))),
+    ).pop();
+    await tester.pumpAndSettle();
+
+    // Open Presets sheet and pick RTSP Low Latency
+    await tester.tap(find.byKey(const Key('mobile_presets_row')));
+    await tester.pumpAndSettle();
+    expect(find.text('RTSP Low Latency'), findsOneWidget);
+    await tester.tap(find.text('RTSP Low Latency'));
+    await tester.pumpAndSettle();
+    expect(find.text('1080p · 30 fps · RTSP'), findsOneWidget);
+
+    // Re-open Presets sheet and save a custom preset
+    await tester.tap(find.byKey(const Key('mobile_presets_row')));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('save_custom_preset_btn')),
+      200,
+      scrollable: find
+          .descendant(
+            of: find.byType(ListView),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
+    await tester.tap(find.byKey(const Key('save_custom_preset_btn')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const Key('custom_preset_name_input')),
+      'My Studio RTSP',
+    );
+    await tester.tap(find.byKey(const Key('confirm_save_custom_preset_btn')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('My Studio RTSP'), findsWidgets);
   });
 }

@@ -7,19 +7,14 @@
   <title>KoeStream v1.0.0 — Studio Camera &amp; Mic Streaming</title>
   <meta name="description" content="Turn your Android phone into a studio-grade wireless or USB virtual camera and microphone for Windows and Linux. Rust 5-crate core, ML-KEM-768 post-quantum security, WebRTC/RTSP/SRT." />
   <link rel="icon" href="./assets/icon.png" type="image/png" />
-  <link rel="stylesheet" href="./styles.css" />
-  <script defer src="./app.js"></script>
+  <link rel="stylesheet" href="./styles.css?v=1.0.11" />
+  <script defer src="./app.js?v=1.0.11"></script>
 </head>
 <body>
   <header class="site-header">
     <div class="container header-inner">
       <a class="brand" href="./index.html">
-        <span class="brand-mark" aria-hidden="true">
-          <svg width="12" height="12" viewBox="0 0 12 12" fill="none">
-            <rect x="1.5" y="2.5" width="6" height="7" rx="1.5" fill="currentColor"/>
-            <path d="M8.5 4.8L11 3.2v5.6L8.5 7.2V4.8z" fill="currentColor"/>
-          </svg>
-        </span>
+        <img class="brand-icon" src="./assets/icon.png" alt="KoeStream" width="26" height="26" />
         <span>KoeStream</span>
         <span class="brand-ver">v1.0.0</span>
       </a>
@@ -44,57 +39,64 @@
   </header>
 
   <main>
-    <!-- Product Hero -->
-    <section class="hero">
+    <!-- Product Hero with Integrated Composite Stage (Linear/Raycast Style) -->
+    <section class="hero hero-editorial">
       <div class="container">
-        <div class="badge-row">
-          <span class="badge badge-violet">Rust 5-Crate Core</span>
-          <span class="badge badge-green">X25519 + ML-KEM-768</span>
-          <span class="badge badge-teal">WebRTC · RTSP 1.0/2.0 · SRT</span>
-          <span class="badge">MIT</span>
-        </div>
-
-        <div class="hero-top">
-          <h1 class="hero-title" data-i18n="hero.title">Your Android phone as a studio camera &amp; mic. Zero Dart latency.</h1>
-          <div class="hero-copy">
-            <p class="hero-sub" data-i18n="hero.sub">Powered by a 5-crate Rust core, hybrid post-quantum encryption (X25519 + ML-KEM-768), and native OS media pipelines across Windows, Linux, and Android.</p>
-            <div class="cta-group">
-              <a class="btn-primary" href="#downloads" data-i18n="hero.cta_dl">Download v1.0.0</a>
-              <a class="btn-ghost" href="./engineering.html" data-i18n="hero.cta_eng">Architecture &amp; Benchmarks →</a>
-            </div>
+        <div class="hero-copy-centered">
+          <div class="badge-row" style="justify-content: center;">
+            <span class="badge badge-green">Windows · Linux · Android</span>
+            <span class="badge">MIT Open Source</span>
+            <span class="badge">Zero-Trust Post-Quantum</span>
+          </div>
+          <h1 class="hero-title" data-i18n="hero.title">Your Android phone as a camera &amp; mic. Minimal latency, real security.</h1>
+          <p class="hero-sub hero-sub-centered" data-i18n="hero.sub">Connect your phone to your PC over Wi-Fi or USB and use it instantly in Discord, Zoom, Meet, or OBS. No accounts, no cloud, end-to-end encrypted.</p>
+          <div class="cta-group" style="justify-content: center; margin-block-start: 1.5rem;">
+            <a class="btn-primary" href="#downloads" data-i18n="hero.cta_dl">Download v1.0.0</a>
+            <a class="btn-ghost" href="./engineering.html" data-i18n="hero.cta_eng">Architecture &amp; Benchmarks →</a>
           </div>
         </div>
 
-        <!-- Interactive KoeStream Studio Console Frame -->
-        <div class="studio-frame">
+        <!-- Composite Desktop + Android Showcase -->
+        <div class="hero-product-stage" aria-label="KoeStream Desktop and Android interface preview">
+          <figure class="stage-desktop">
+            <img class="stage-img" src="./assets/screenshots/desktop-devices.png" alt="KoeStream Desktop app on Windows showing device discovery, USB tunnel, and QR pairing" width="1280" height="800" />
+            <figcaption class="stage-caption" data-i18n="shots.desktop_cap">Windows Desktop — Devices, USB ADB tunnel &amp; QR pairing</figcaption>
+          </figure>
+          <figure class="stage-mobile">
+            <img class="stage-img" src="./assets/screenshots/android-home.png?v=1.0.8" alt="KoeStream Android app home screen with server control and quick actions" width="1280" height="2560" />
+            <figcaption class="stage-caption" data-i18n="shots.android_home_cap">Android — Server control, Camera/Audio &amp; quick actions</figcaption>
+          </figure>
+        </div>
+
+        <!-- Interactive KoeStream Studio Console Strip -->
+        <div class="studio-frame" style="margin-block-start: 2.5rem;">
           <div class="studio-topbar">
             <div class="studio-session">
               <span class="live-dot" aria-hidden="true"></span>
-              <span data-i18n="studio.session">KoeStream Studio · Live Loopback Snapshot</span>
-              <span id="studio-uri" class="uri-pill">rtsps://192.168.1.42:8554/live</span>
+              <span data-i18n="studio.session">KoeStream · Connection Modes</span>
             </div>
             <div class="segmented" role="tablist" aria-label="Streaming protocol preview">
-              <button type="button" class="seg-btn" role="tab" data-studio-proto="RTSP-TCP" aria-selected="true">RTSP-TCP</button>
-              <button type="button" class="seg-btn" role="tab" data-studio-proto="WebRTC" aria-selected="false">WebRTC</button>
+              <button type="button" class="seg-btn" role="tab" data-studio-proto="WebRTC" aria-selected="true">WebRTC</button>
+              <button type="button" class="seg-btn" role="tab" data-studio-proto="RTSP" aria-selected="false">RTSP</button>
               <button type="button" class="seg-btn" role="tab" data-studio-proto="SRT" aria-selected="false">SRT</button>
             </div>
           </div>
 
           <div class="studio-grid">
             <div class="panel">
-              <p class="studio-label" data-i18n="studio.lbl_lat">TRANSPORT p50 / p99 (0% LOSS)</p>
-              <p id="studio-lat" class="studio-value">0.18 ms / 0.30 ms</p>
-              <p id="studio-rec" class="studio-meta">100.0% delivery · 5% loss: 100.0%</p>
+              <p class="studio-label" data-i18n="studio.lbl_lat">WI-FI LATENCY</p>
+              <p id="studio-lat" class="studio-value">~18 ms</p>
+              <p id="studio-rec" class="studio-meta">1080p @ 30 fps · Smooth</p>
             </div>
             <div class="panel">
-              <p class="studio-label" data-i18n="studio.lbl_cipher">CIPHER SUITE (ZERO-TRUST PQC)</p>
-              <p id="studio-cipher" class="studio-value-sm">TLS1.3-X25519MLKEM768 (Interleaved)</p>
-              <p class="studio-meta">KEM: 129.2 µs · AEAD: 670.7 MB/s</p>
+              <p class="studio-label" data-i18n="studio.lbl_cipher">PROTECTION</p>
+              <p id="studio-cipher" class="studio-value-sm" data-i18n="studio.cipher_val">Zero-Trust Post-Quantum</p>
+              <p id="studio-cipher-sub" class="studio-meta" data-i18n="studio.cipher_sub">Local encryption, no cloud · Your devices only</p>
             </div>
             <div class="panel">
-              <p class="studio-label" data-i18n="studio.lbl_native">NATIVE DATA-PLANE (0% DART GC)</p>
-              <p class="studio-value-sm">SIMD NV12→RGBA: 155.1 µs (22.91×)</p>
-              <p class="studio-meta">DirectShow / v4l2loopback · WASAPI / PipeWire</p>
+              <p class="studio-label" data-i18n="studio.lbl_native">BEST FOR</p>
+              <p id="studio-best" class="studio-value-sm">Discord, Zoom, Meet &amp; Wi-Fi calls</p>
+              <p id="studio-best-sub" class="studio-meta">Windows · Linux · Android</p>
             </div>
           </div>
         </div>
@@ -106,41 +108,41 @@
       <div class="container">
         <div class="section-header">
           <div>
-            <p class="section-eyebrow" data-i18n="cap.eyebrow">PRODUCT CAPABILITIES</p>
-            <h2 class="section-title" data-i18n="cap.title">Built like a native media engine, designed to stay out of your way.</h2>
+            <p class="section-eyebrow" data-i18n="cap.eyebrow">WHAT IT DOES</p>
+            <h2 class="section-title" data-i18n="cap.title">Simple to use, fast under the hood, and private by default.</h2>
           </div>
         </div>
 
         <div class="grid-3">
           <article class="card feature-card">
-            <span class="badge badge-teal">Transport</span>
-            <h3 data-i18n="cap.c1_t">Three Real Protocols</h3>
-            <p data-i18n="cap.c1_d">WebRTC (str0m WHEP + DTLS-SRTP), RTSP 1.0/2.0 (UDP unicast, TCP interleaved, rtsps://), and SRT (srt-tokio + MPEG-TS) for OBS, VLC, FFmpeg, and KoeStream Desktop.</p>
+            <span class="badge badge-teal">Apps</span>
+            <h3 data-i18n="cap.c1_t">Works with Your Apps</h3>
+            <p data-i18n="cap.c1_d">Use your phone as a camera and microphone in Discord, Zoom, Meet, OBS, VLC, or the browser — with standard WebRTC, RTSP, and SRT support.</p>
           </article>
           <article class="card feature-card">
             <span class="badge badge-green">Security</span>
-            <h3 data-i18n="cap.c2_t">Post-Quantum Zero-Trust</h3>
-            <p data-i18n="cap.c2_d">Hybrid X25519 + ML-KEM-768 key agreement, TLS 1.3 X25519MLKEM768, compact QR SHA-256 commitment, 6-digit SAS, and HMAC-SHA256 replay protection.</p>
+            <h3 data-i18n="cap.c2_t">Zero-Trust Post-Quantum</h3>
+            <p data-i18n="cap.c2_d">Your video, audio, and files stay encrypted end-to-end inside your local network. Pair only the devices you approve via QR or 6-digit PIN.</p>
           </article>
           <article class="card feature-card">
-            <span class="badge badge-violet">Native</span>
-            <h3 data-i18n="cap.c3_t">100% Native Pipelines</h3>
-            <p data-i18n="cap.c3_d">Android JNI DirectByteBuffer straight into Rust. Windows C++17 WMF + source-compiled MIT DirectShow filter + WASAPI. Linux VA-API/CPU + v4l2loopback + PipeWire.</p>
+            <span class="badge badge-violet">Performance</span>
+            <h3 data-i18n="cap.c3_t">Native Speed, Low CPU</h3>
+            <p data-i18n="cap.c3_d">Video and audio are processed natively on Android, Windows, and Linux for smooth 1080p streaming without heating up your phone or bogging down your PC.</p>
           </article>
           <article class="card feature-card">
-            <span class="badge">Discovery</span>
-            <h3 data-i18n="cap.c4_t">LAN Discovery &amp; USB ADB</h3>
-            <p data-i18n="cap.c4_d">mDNS (_koestream._tcp.local), UDP broadcast beacons, bounded subnet scanner for AP-isolated WiFi, plus 1-click USB adb forward tunnel.</p>
+            <span class="badge">Connection</span>
+            <h3 data-i18n="cap.c4_t">Wi-Fi or USB Cable</h3>
+            <p data-i18n="cap.c4_d">Finds your phone automatically on local Wi-Fi, or plug in a USB cable for rock-solid streaming with minimal delay.</p>
           </article>
           <article class="card feature-card">
-            <span class="badge badge-green">Transfer</span>
-            <h3 data-i18n="cap.c5_t">Always-On E2EE File Share</h3>
-            <p data-i18n="cap.c5_d">Chunked SHA-256-verified file and clipboard transfer stays pinned to TLS 1.3 PQC on port :8765 — even when media streams in Open mode.</p>
+            <span class="badge badge-green">Files</span>
+            <h3 data-i18n="cap.c5_t">Send Files &amp; Clipboard</h3>
+            <p data-i18n="cap.c5_d">Share photos, folders, or copied text between phone and PC over the same encrypted direct connection — even when you're not streaming video.</p>
           </article>
           <article class="card feature-card">
-            <span class="badge">Android</span>
-            <h3 data-i18n="cap.c6_t">Mobile Power Resilience</h3>
-            <p data-i18n="cap.c6_d">ForegroundService wake/wifi locks paired with an OLED Black Curtain (#000000 at 0.01 brightness) keep Camera2 alive on strict Android 12–15 OEMs.</p>
+            <span class="badge">Battery</span>
+            <h3 data-i18n="cap.c6_t">Ready for Long Calls</h3>
+            <p data-i18n="cap.c6_d">Keeps running reliably in the background and includes an optional black screen mode to save battery on OLED phones during long sessions.</p>
           </article>
         </div>
       </div>
@@ -153,7 +155,7 @@
           <div>
             <p class="section-eyebrow" data-i18n="dl.eyebrow">RELEASES &amp; DOWNLOADS</p>
             <h2 class="section-title" data-i18n="dl.title">Ready for Windows, Linux, and Android.</h2>
-            <p class="section-desc" data-i18n="dl.desc">Assets are fetched live from GitHub Releases. Every release includes SHA256SUMS.txt.</p>
+            <p class="section-desc" data-i18n="dl.desc">Downloads come directly from GitHub Releases and include checksums to verify each file.</p>
           </div>
           <div class="repo-stats">
             <span class="stat-chip"><span data-i18n="dl.version">Version</span>: <strong id="stat-version">v1.0.0</strong></span>
@@ -168,7 +170,7 @@
               <span class="badge badge-green">Android</span>
               <h3>Android APK</h3>
               <p class="dl-meta" id="dl-android-meta">koestream-v1.0.0-android.apk</p>
-              <p class="section-desc" data-i18n="dl.android_d">Autonomous Camera2/MediaCodec server APK (API 24–35)</p>
+              <p class="section-desc" data-i18n="dl.android_d">Android app (APK) — turns your phone into a camera &amp; mic</p>
             </div>
             <a id="dl-android" class="btn-white" href="https://github.com/flm33p/koestream/releases" target="_blank" rel="noopener noreferrer" data-i18n="dl.btn_view">View Releases on GitHub</a>
           </article>
@@ -178,7 +180,7 @@
               <span class="badge badge-teal">Windows</span>
               <h3>Windows x64</h3>
               <p class="dl-meta" id="dl-windows-meta">koestream-v1.0.0-windows-x64.zip</p>
-              <p class="section-desc" data-i18n="dl.win_d">Portable Windows x64 ZIP (no admin required, HKCU DirectShow)</p>
+              <p class="section-desc" data-i18n="dl.win_d">Portable Windows x64 (.zip) — no admin install required</p>
             </div>
             <a id="dl-windows" class="btn-white" href="https://github.com/flm33p/koestream/releases" target="_blank" rel="noopener noreferrer" data-i18n="dl.btn_view">View Releases on GitHub</a>
           </article>
@@ -188,7 +190,7 @@
               <span class="badge badge-violet">Linux</span>
               <h3>Linux x64</h3>
               <p class="dl-meta" id="dl-linux-meta">koestream-v1.0.0-linux-x64.tar.gz</p>
-              <p class="section-desc" data-i18n="dl.lin_d">Portable Linux x64 tar.gz (VA-API/v4l2loopback/PipeWire)</p>
+              <p class="section-desc" data-i18n="dl.lin_d">Portable Linux x64 (.tar.gz) — ready to extract and run</p>
             </div>
             <a id="dl-linux" class="btn-white" href="https://github.com/flm33p/koestream/releases" target="_blank" rel="noopener noreferrer" data-i18n="dl.btn_view">View Releases on GitHub</a>
           </article>
@@ -204,8 +206,8 @@
         <div class="card eng-band">
           <div>
             <p class="section-eyebrow" data-i18n="eng_cta.eyebrow">UNDER THE HOOD</p>
-            <h2 class="section-title" data-i18n="eng_cta.title">Inspect the architecture diagram and live benchmark telemetry.</h2>
-            <p class="section-desc" data-i18n="eng_cta.desc">Explore the interactive SVG data-plane diagram, filter 24 real loopback scenarios by packet loss (0% / 2% / 5%), and review every microbenchmark measured by koestream-bench.</p>
+            <h2 class="section-title" data-i18n="eng_cta.title">Want the technical details and real numbers?</h2>
+            <p class="section-desc" data-i18n="eng_cta.desc">Explore how KoeStream works internally, compare the three streaming modes, and inspect the measured benchmark results.</p>
             <div class="cta-group" style="margin-block-start: 1.5rem;">
               <a class="btn-ghost" href="./engineering.html" data-i18n="eng_cta.btn">Open Engineering Page →</a>
             </div>
@@ -213,19 +215,19 @@
           <div class="grid-2">
             <div class="mini-kpi">
               <strong>22.91×</strong>
-              <span>SIMD NV12→RGBA</span>
+              <span>Faster image processing</span>
             </div>
             <div class="mini-kpi">
               <strong>129.2 µs</strong>
-              <span>X25519 + ML-KEM-768</span>
+              <span>Instant key exchange</span>
             </div>
             <div class="mini-kpi">
               <strong>670.7 MB/s</strong>
-              <span>ChaCha20-Poly1305</span>
+              <span>Encryption throughput</span>
             </div>
             <div class="mini-kpi">
               <strong>0.18 ms</strong>
-              <span>RTSP-TCP PQC p50</span>
+              <span>Local transport p50</span>
             </div>
           </div>
         </div>

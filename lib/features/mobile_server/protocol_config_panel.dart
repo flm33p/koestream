@@ -1,31 +1,174 @@
 import 'package:flutter/material.dart';
 import '../../core/bridge/koestream_client.dart';
 import '../../core/i18n/app_localizations.dart';
+import '../../core/theme/koe_hairline_controls.dart';
 import '../../core/theme/koestream_theme.dart';
 
-/// Protocol-aware configuration panel.
-/// Dynamically displays ONLY options that genuinely affect the selected protocol
-/// (WebRTC / RTSP 1.0-2.0 / SRT) plus shared Video and MIT-clean Audio controls.
-class ProtocolConfigPanel extends StatelessWidget {
+/// Hairline-styled essential camera & audio controls (always visible in config sheet).
+class EssentialMediaConfigPanel extends StatelessWidget {
   final FfiStreamConfig config;
   final ValueChanged<FfiStreamConfig> onChanged;
 
-  const ProtocolConfigPanel({
+  const EssentialMediaConfigPanel({
     super.key,
     required this.config,
     required this.onChanged,
   });
 
-  Widget _sectionLabel(BuildContext context, String text) {
+  Widget _subLabel(BuildContext context, String text) {
     final colors = AppThemeColors.of(context);
     return Padding(
       padding: const EdgeInsets.only(top: 12, bottom: 6),
       child: Text(
         text,
         style: TextStyle(
-          color: colors.textMain,
-          fontSize: 13,
-          fontWeight: KoeStreamTheme.weightW590,
+          color: colors.textBody,
+          fontSize: 12.5,
+          fontWeight: KoeStreamTheme.weightW510,
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final i18n = AppLocalizations.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (!config.audioOnly) ...[
+          KoeSectionHeader(
+            title: i18n.tr('video_settings'),
+          ),
+          _subLabel(context, i18n.tr('camera_lens')),
+          KoeHairlineStrip<String>(
+            wrap: true,
+            options: [
+              KoeStripOption(
+                value: 'back_main',
+                label: i18n.tr('lens_back_main'),
+              ),
+              KoeStripOption(
+                value: 'back_ultrawide',
+                label: i18n.tr('lens_back_ultrawide'),
+              ),
+              KoeStripOption(
+                value: 'front',
+                label: i18n.tr('lens_front'),
+              ),
+            ],
+            selected: config.cameraLens,
+            onSelected: (lens) => onChanged(
+              StreamConfigHelpers.copyWith(config, cameraLens: lens),
+            ),
+          ),
+          _subLabel(context, i18n.tr('resolution')),
+          KoeHairlineStrip<int>(
+            options: const [
+              KoeStripOption(value: 540, label: '540p'),
+              KoeStripOption(value: 720, label: '720p'),
+              KoeStripOption(value: 1080, label: '1080p'),
+            ],
+            selected: config.height,
+            onSelected: (h) {
+              final w = switch (h) {
+                540 => 960,
+                1080 => 1920,
+                _ => 1280,
+              };
+              onChanged(
+                StreamConfigHelpers.copyWith(config, width: w, height: h),
+              );
+            },
+          ),
+          _subLabel(context, i18n.tr('fps')),
+          KoeHairlineStrip<int>(
+            options: const [
+              KoeStripOption(value: 15, label: '15'),
+              KoeStripOption(value: 24, label: '24'),
+              KoeStripOption(value: 30, label: '30'),
+              KoeStripOption(value: 60, label: '60'),
+            ],
+            selected: config.fps,
+            onSelected: (fps) => onChanged(
+              StreamConfigHelpers.copyWith(config, fps: fps),
+            ),
+          ),
+          const SizedBox(height: 6),
+          KoeHairlineSwitch(
+            title: i18n.tr('torch_flash'),
+            value: config.torchEnabled,
+            onChanged: (v) => onChanged(
+              StreamConfigHelpers.copyWith(config, torchEnabled: v),
+            ),
+          ),
+          KoeHairlineSwitch(
+            title: i18n.tr('mirror_horizontal'),
+            value: config.mirrorHorizontal,
+            onChanged: (v) => onChanged(
+              StreamConfigHelpers.copyWith(config, mirrorHorizontal: v),
+            ),
+          ),
+          const SizedBox(height: 14),
+        ],
+        KoeSectionHeader(
+          title: i18n.tr('audio_settings'),
+        ),
+        const SizedBox(height: 4),
+        KoeHairlineSwitch(
+          title: i18n.tr('mic_enabled'),
+          value: config.micEnabled,
+          onChanged: (v) => onChanged(
+            StreamConfigHelpers.copyWith(config, micEnabled: v),
+          ),
+        ),
+        KoeHairlineSwitch(
+          title: i18n.tr('noise_suppression'),
+          value: config.noiseSuppression,
+          onChanged: (v) => onChanged(
+            StreamConfigHelpers.copyWith(config, noiseSuppression: v),
+          ),
+        ),
+        KoeHairlineSwitch(
+          title: i18n.tr('mode_audio_only'),
+          value: config.audioOnly,
+          onChanged: (v) => onChanged(
+            StreamConfigHelpers.copyWith(config, audioOnly: v),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Protocol-aware advanced configuration panel (100% of options preserved).
+/// Uses borderless hairline selectors instead of rounded pills/chips.
+class ProtocolConfigPanel extends StatelessWidget {
+  final FfiStreamConfig config;
+  final ValueChanged<FfiStreamConfig> onChanged;
+  final Set<FfiVideoCodec> supportedVideoCodecs;
+
+  const ProtocolConfigPanel({
+    super.key,
+    required this.config,
+    required this.onChanged,
+    this.supportedVideoCodecs = const {
+      FfiVideoCodec.h264,
+      FfiVideoCodec.h265,
+      FfiVideoCodec.av1,
+    },
+  });
+
+  Widget _subLabel(BuildContext context, String text) {
+    final colors = AppThemeColors.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(top: 12, bottom: 6),
+      child: Text(
+        text,
+        style: TextStyle(
+          color: colors.textBody,
+          fontSize: 12.5,
+          fontWeight: KoeStreamTheme.weightW510,
         ),
       ),
     );
@@ -37,74 +180,58 @@ class ProtocolConfigPanel extends StatelessWidget {
     final isPqc = config.securityMode == FfiSecurityMode.zeroTrustPqc;
     return Column(
       key: const Key('webrtc_options_section'),
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _sectionLabel(context, i18n.tr('webrtc_cc_label')),
-        SegmentedButton<FfiWebRtcCongestionControl>(
-          segments: [
-            ButtonSegment(
+        _subLabel(context, i18n.tr('webrtc_cc_label')),
+        KoeHairlineStrip<FfiWebRtcCongestionControl>(
+          options: [
+            KoeStripOption(
               value: FfiWebRtcCongestionControl.adaptiveGcc,
-              label: Text(i18n.tr('webrtc_cc_gcc')),
+              label: i18n.tr('webrtc_cc_gcc'),
             ),
-            ButtonSegment(
+            KoeStripOption(
               value: FfiWebRtcCongestionControl.fixedLanBitrate,
-              label: Text(i18n.tr('webrtc_cc_fixed')),
+              label: i18n.tr('webrtc_cc_fixed'),
             ),
           ],
-          selected: {config.webrtcCc},
-          onSelectionChanged: (s) => onChanged(
-            StreamConfigHelpers.copyWith(config, webrtcCc: s.first),
+          selected: config.webrtcCc,
+          onSelected: (v) => onChanged(
+            StreamConfigHelpers.copyWith(config, webrtcCc: v),
           ),
         ),
-        _sectionLabel(context, i18n.tr('webrtc_jitter_label')),
-        Wrap(
-          spacing: 8,
-          children: [
-            ChoiceChip(
-              label: Text(i18n.tr('webrtc_jitter_low')),
-              selected: config.webrtcJitter == FfiWebRtcJitterTarget.ultraLow15Ms,
-              onSelected: (_) => onChanged(StreamConfigHelpers.copyWith(
-                config,
-                webrtcJitter: FfiWebRtcJitterTarget.ultraLow15Ms,
-              )),
+        _subLabel(context, i18n.tr('webrtc_jitter_label')),
+        KoeHairlineStrip<FfiWebRtcJitterTarget>(
+          wrap: true,
+          options: [
+            KoeStripOption(
+              value: FfiWebRtcJitterTarget.ultraLow15Ms,
+              label: i18n.tr('webrtc_jitter_low'),
             ),
-            ChoiceChip(
-              label: Text(i18n.tr('webrtc_jitter_balanced')),
-              selected: config.webrtcJitter == FfiWebRtcJitterTarget.balanced40Ms,
-              onSelected: (_) => onChanged(StreamConfigHelpers.copyWith(
-                config,
-                webrtcJitter: FfiWebRtcJitterTarget.balanced40Ms,
-              )),
+            KoeStripOption(
+              value: FfiWebRtcJitterTarget.balanced40Ms,
+              label: i18n.tr('webrtc_jitter_balanced'),
             ),
-            ChoiceChip(
-              label: Text(i18n.tr('webrtc_jitter_smooth')),
-              selected: config.webrtcJitter == FfiWebRtcJitterTarget.smooth100Ms,
-              onSelected: (_) => onChanged(StreamConfigHelpers.copyWith(
-                config,
-                webrtcJitter: FfiWebRtcJitterTarget.smooth100Ms,
-              )),
+            KoeStripOption(
+              value: FfiWebRtcJitterTarget.smooth100Ms,
+              label: i18n.tr('webrtc_jitter_smooth'),
             ),
           ],
-        ),
-        SwitchListTile(
-          contentPadding: EdgeInsets.zero,
-          dense: true,
-          title: Text(
-            i18n.tr('webrtc_nack_pli'),
-            style: TextStyle(color: colors.textBody, fontSize: 13),
+          selected: config.webrtcJitter,
+          onSelected: (v) => onChanged(
+            StreamConfigHelpers.copyWith(config, webrtcJitter: v),
           ),
+        ),
+        const SizedBox(height: 4),
+        KoeHairlineSwitch(
+          title: i18n.tr('webrtc_nack_pli'),
           value: config.webrtcNackPli,
-          onChanged: (v) =>
-              onChanged(StreamConfigHelpers.copyWith(config, webrtcNackPli: v)),
+          onChanged: (v) => onChanged(
+            StreamConfigHelpers.copyWith(config, webrtcNackPli: v),
+          ),
         ),
         if (isPqc)
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            dense: true,
-            title: Text(
-              i18n.tr('webrtc_sframe_pqc'),
-              style: TextStyle(color: colors.textBody, fontSize: 13),
-            ),
+          KoeHairlineSwitch(
+            title: i18n.tr('webrtc_sframe_pqc'),
             value: config.webrtcSframePqc,
             onChanged: (v) => onChanged(
               StreamConfigHelpers.copyWith(config, webrtcSframePqc: v),
@@ -112,7 +239,7 @@ class ProtocolConfigPanel extends StatelessWidget {
           ),
         Text(
           i18n.tr('webrtc_ice_lan_only'),
-          style: TextStyle(color: colors.textMuted, fontSize: 11),
+          style: TextStyle(color: colors.textAsh, fontSize: 11),
         ),
       ],
     );
@@ -120,66 +247,54 @@ class ProtocolConfigPanel extends StatelessWidget {
 
   Widget _buildRtspOptions(BuildContext context) {
     final i18n = AppLocalizations.of(context);
-    final colors = AppThemeColors.of(context);
     final isOpen = config.securityMode == FfiSecurityMode.open;
     return Column(
       key: const Key('rtsp_options_section'),
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _sectionLabel(context, i18n.tr('rtsp_transport_label')),
-        SegmentedButton<FfiRtspTransportMode>(
-          segments: [
-            ButtonSegment(
+        _subLabel(context, i18n.tr('rtsp_transport_label')),
+        KoeHairlineStrip<FfiRtspTransportMode>(
+          options: [
+            KoeStripOption(
               value: FfiRtspTransportMode.udpUnicast,
-              label: Text(i18n.tr('rtsp_udp_unicast')),
+              label: i18n.tr('rtsp_udp_unicast'),
             ),
-            ButtonSegment(
+            KoeStripOption(
               value: FfiRtspTransportMode.tcpInterleaved,
-              label: Text(i18n.tr('rtsp_tcp_interleaved')),
+              label: i18n.tr('rtsp_tcp_interleaved'),
             ),
           ],
-          selected: {config.rtspTransport},
-          onSelectionChanged: (s) => onChanged(
-            StreamConfigHelpers.copyWith(config, rtspTransport: s.first),
+          selected: config.rtspTransport,
+          onSelected: (v) => onChanged(
+            StreamConfigHelpers.copyWith(config, rtspTransport: v),
           ),
         ),
-        _sectionLabel(context, i18n.tr('rtsp_version_label')),
-        Wrap(
-          spacing: 8,
-          children: [
-            ChoiceChip(
-              label: Text(i18n.tr('rtsp_ver_auto')),
-              selected: config.rtspVersionPolicy == FfiRtspVersionPolicy.auto,
-              onSelected: (_) => onChanged(StreamConfigHelpers.copyWith(
-                config,
-                rtspVersionPolicy: FfiRtspVersionPolicy.auto,
-              )),
+        _subLabel(context, i18n.tr('rtsp_version_label')),
+        KoeHairlineStrip<FfiRtspVersionPolicy>(
+          options: [
+            KoeStripOption(
+              value: FfiRtspVersionPolicy.auto,
+              label: i18n.tr('rtsp_ver_auto'),
             ),
-            ChoiceChip(
-              label: Text(i18n.tr('rtsp_ver_2_only')),
-              selected:
-                  config.rtspVersionPolicy == FfiRtspVersionPolicy.rtsp2Only,
-              onSelected: (_) => onChanged(StreamConfigHelpers.copyWith(
-                config,
-                rtspVersionPolicy: FfiRtspVersionPolicy.rtsp2Only,
-              )),
+            KoeStripOption(
+              value: FfiRtspVersionPolicy.rtsp2Only,
+              label: i18n.tr('rtsp_ver_2_only'),
             ),
           ],
+          selected: config.rtspVersionPolicy,
+          onSelected: (v) => onChanged(
+            StreamConfigHelpers.copyWith(config, rtspVersionPolicy: v),
+          ),
         ),
-        if (isOpen) ...[
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            dense: true,
-            title: Text(
-              '${i18n.tr('rtsp_auth_label')}: ${i18n.tr('rtsp_auth_basic')}',
-              style: TextStyle(color: colors.textBody, fontSize: 13),
-            ),
+        if (isOpen)
+          KoeHairlineSwitch(
+            title:
+                '${i18n.tr('rtsp_auth_label')}: ${i18n.tr('rtsp_auth_basic')}',
             value: config.rtspOpenAuthEnabled,
             onChanged: (v) => onChanged(
               StreamConfigHelpers.copyWith(config, rtspOpenAuthEnabled: v),
             ),
           ),
-        ],
       ],
     );
   }
@@ -190,48 +305,39 @@ class ProtocolConfigPanel extends StatelessWidget {
     final isOpen = config.securityMode == FfiSecurityMode.open;
     return Column(
       key: const Key('srt_options_section'),
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _sectionLabel(context, i18n.tr('srt_latency_label')),
-        Wrap(
-          spacing: 8,
-          children: [20, 40, 80, 120]
-              .map(
-                (ms) => ChoiceChip(
-                  label: Text('$ms ms'),
-                  selected: config.srtLatencyMs == ms,
-                  onSelected: (_) => onChanged(
-                    StreamConfigHelpers.copyWith(config, srtLatencyMs: ms),
-                  ),
-                ),
-              )
-              .toList(),
-        ),
-        _sectionLabel(context, i18n.tr('srt_arq_label')),
-        Wrap(
-          spacing: 8,
-          children: [10, 20, 25]
-              .map(
-                (pct) => ChoiceChip(
-                  label: Text('$pct%'),
-                  selected: config.srtArqOverheadPct == pct,
-                  onSelected: (_) => onChanged(
-                    StreamConfigHelpers.copyWith(config, srtArqOverheadPct: pct),
-                  ),
-                ),
-              )
-              .toList(),
-        ),
-        SwitchListTile(
-          contentPadding: EdgeInsets.zero,
-          dense: true,
-          title: Text(
-            i18n.tr('srt_tlpktdrop'),
-            style: TextStyle(color: colors.textBody, fontSize: 13),
+        _subLabel(context, i18n.tr('srt_latency_label')),
+        KoeHairlineStrip<int>(
+          options: const [
+            KoeStripOption(value: 20, label: '20 ms'),
+            KoeStripOption(value: 40, label: '40 ms'),
+            KoeStripOption(value: 80, label: '80 ms'),
+            KoeStripOption(value: 120, label: '120 ms'),
+          ],
+          selected: config.srtLatencyMs,
+          onSelected: (ms) => onChanged(
+            StreamConfigHelpers.copyWith(config, srtLatencyMs: ms),
           ),
+        ),
+        _subLabel(context, i18n.tr('srt_arq_label')),
+        KoeHairlineStrip<int>(
+          options: const [
+            KoeStripOption(value: 10, label: '10%'),
+            KoeStripOption(value: 20, label: '20%'),
+            KoeStripOption(value: 25, label: '25%'),
+          ],
+          selected: config.srtArqOverheadPct,
+          onSelected: (pct) => onChanged(
+            StreamConfigHelpers.copyWith(config, srtArqOverheadPct: pct),
+          ),
+        ),
+        KoeHairlineSwitch(
+          title: i18n.tr('srt_tlpktdrop'),
           value: config.srtTlpktdrop,
-          onChanged: (v) =>
-              onChanged(StreamConfigHelpers.copyWith(config, srtTlpktdrop: v)),
+          onChanged: (v) => onChanged(
+            StreamConfigHelpers.copyWith(config, srtTlpktdrop: v),
+          ),
         ),
         if (isOpen) ...[
           const SizedBox(height: 6),
@@ -240,6 +346,15 @@ class ProtocolConfigPanel extends StatelessWidget {
             decoration: InputDecoration(
               labelText: i18n.tr('srt_passphrase_label'),
               hintText: i18n.tr('srt_passphrase_hint'),
+              isDense: true,
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(2),
+                borderSide: BorderSide(color: colors.border),
+              ),
+              enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(2),
+                borderSide: BorderSide(color: colors.border),
+              ),
             ),
             onChanged: (val) => onChanged(
               StreamConfigHelpers.copyWith(config, srtOpenPassphrase: val),
@@ -255,127 +370,145 @@ class ProtocolConfigPanel extends StatelessWidget {
     final i18n = AppLocalizations.of(context);
     final colors = AppThemeColors.of(context);
 
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              i18n.tr('protocol_label'),
-              style: TextStyle(
-                color: colors.textMain,
-                fontSize: 14,
-                fontWeight: KoeStreamTheme.weightW590,
-              ),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          i18n.tr('protocol_label'),
+          style: TextStyle(
+            color: colors.textBody,
+            fontSize: 12.5,
+            fontWeight: KoeStreamTheme.weightW510,
+          ),
+        ),
+        const SizedBox(height: 8),
+        KoeHairlineStrip<FfiStreamingProtocol>(
+          options: const [
+            KoeStripOption(value: FfiStreamingProtocol.webRtc, label: 'WebRTC'),
+            KoeStripOption(value: FfiStreamingProtocol.rtsp, label: 'RTSP'),
+            KoeStripOption(value: FfiStreamingProtocol.srt, label: 'SRT'),
+          ],
+          selected: config.protocol,
+          onSelected: (p) => onChanged(
+            StreamConfigHelpers.copyWith(config, protocol: p),
+          ),
+        ),
+        switch (config.protocol) {
+          FfiStreamingProtocol.webRtc => _buildWebRtcOptions(context),
+          FfiStreamingProtocol.rtsp => _buildRtspOptions(context),
+          FfiStreamingProtocol.srt => _buildSrtOptions(context),
+        },
+        if (!config.audioOnly) ...[
+          const SizedBox(height: 14),
+          Divider(color: colors.border, height: 1),
+          const SizedBox(height: 10),
+          Text(
+            i18n.tr('config_video_advanced'),
+            style: TextStyle(
+              color: colors.textMain,
+              fontSize: 12.5,
+              fontWeight: KoeStreamTheme.weightW590,
             ),
-            const SizedBox(height: 10),
-            SizedBox(
-              width: double.infinity,
-              child: SegmentedButton<FfiStreamingProtocol>(
-                segments: const [
-                  ButtonSegment(
-                    value: FfiStreamingProtocol.webRtc,
-                    label: Text('WebRTC'),
-                  ),
-                  ButtonSegment(
-                    value: FfiStreamingProtocol.rtsp,
-                    label: Text('RTSP'),
-                  ),
-                  ButtonSegment(
-                    value: FfiStreamingProtocol.srt,
-                    label: Text('SRT'),
-                  ),
-                ],
-                selected: {config.protocol},
-                onSelectionChanged: (sel) => onChanged(
-                  StreamConfigHelpers.copyWith(config, protocol: sel.first),
-                ),
-              ),
-            ),
-            switch (config.protocol) {
-              FfiStreamingProtocol.webRtc => _buildWebRtcOptions(context),
-              FfiStreamingProtocol.rtsp => _buildRtspOptions(context),
-              FfiStreamingProtocol.srt => _buildSrtOptions(context),
-            },
-            Divider(color: colors.border, height: 24),
-            Text(
-              i18n.tr('audio_codec'),
-              style: TextStyle(
-                color: colors.textMain,
-                fontSize: 13,
-                fontWeight: KoeStreamTheme.weightW590,
-              ),
-            ),
-            const SizedBox(height: 8),
-            SegmentedButton<FfiAudioCodec>(
-              segments: [
-                ButtonSegment(
-                  value: FfiAudioCodec.opus,
-                  label: Text(i18n.tr('audio_opus_rec')),
-                ),
-                ButtonSegment(
-                  value: FfiAudioCodec.pcm48K,
-                  label: Text(i18n.tr('audio_pcm_48k')),
-                ),
-              ],
-              selected: {config.audioCodec},
-              onSelectionChanged: (sel) => onChanged(
-                StreamConfigHelpers.copyWith(config, audioCodec: sel.first),
-              ),
-            ),
-            if (config.audioCodec == FfiAudioCodec.opus) ...[
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 8,
-                children: [
-                  ChoiceChip(
-                    label: const Text('10 ms'),
-                    selected:
-                        config.audioFrameDuration == FfiAudioFrameDuration.ms10,
-                    onSelected: (_) => onChanged(StreamConfigHelpers.copyWith(
-                      config,
-                      audioFrameDuration: FfiAudioFrameDuration.ms10,
-                    )),
-                  ),
-                  ChoiceChip(
-                    label: const Text('20 ms'),
-                    selected:
-                        config.audioFrameDuration == FfiAudioFrameDuration.ms20,
-                    onSelected: (_) => onChanged(StreamConfigHelpers.copyWith(
-                      config,
-                      audioFrameDuration: FfiAudioFrameDuration.ms20,
-                    )),
-                  ),
-                ],
-              ),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                dense: true,
-                title: Text(
-                  i18n.tr('audio_inband_fec'),
-                  style: TextStyle(color: colors.textBody, fontSize: 13),
-                ),
-                value: config.audioInbandFec,
-                onChanged: (v) => onChanged(
-                  StreamConfigHelpers.copyWith(config, audioInbandFec: v),
-                ),
-              ),
+          ),
+          _subLabel(context, i18n.tr('video_bitrate_vbr')),
+          KoeHairlineStrip<int>(
+            wrap: true,
+            itemPadding:
+                const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+            options: const [
+              KoeStripOption(value: 2, label: '2 Mbps'),
+              KoeStripOption(value: 4, label: '4 Mbps'),
+              KoeStripOption(value: 5, label: '5 Mbps'),
+              KoeStripOption(value: 8, label: '8 Mbps'),
+              KoeStripOption(value: 12, label: '12 Mbps'),
+              KoeStripOption(value: 16, label: '16 Mbps'),
             ],
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              dense: true,
-              title: Text(
-                i18n.tr('mode_audio_only'),
-                style: TextStyle(color: colors.textBody, fontSize: 13),
+            selected: (config.videoBitrateBps / 1000000).round(),
+            onSelected: (mbps) => onChanged(
+              StreamConfigHelpers.copyWith(
+                config,
+                videoBitrateBps: mbps * 1000000,
               ),
-              value: config.audioOnly,
-              onChanged: (v) =>
-                  onChanged(StreamConfigHelpers.copyWith(config, audioOnly: v)),
+            ),
+          ),
+          _subLabel(context, i18n.tr('video_codec_rtp')),
+          KoeHairlineStrip<FfiVideoCodec>(
+            options: [
+              const KoeStripOption(value: FfiVideoCodec.h264, label: 'H.264'),
+              if (supportedVideoCodecs.contains(FfiVideoCodec.h265))
+                const KoeStripOption(
+                    value: FfiVideoCodec.h265, label: 'H.265'),
+              if (supportedVideoCodecs.contains(FfiVideoCodec.av1))
+                const KoeStripOption(value: FfiVideoCodec.av1, label: 'AV1'),
+            ],
+            selected: supportedVideoCodecs.contains(config.videoCodec)
+                ? config.videoCodec
+                : FfiVideoCodec.h264,
+            onSelected: (codec) => onChanged(
+              StreamConfigHelpers.copyWith(config, videoCodec: codec),
+            ),
+          ),
+        ],
+        const SizedBox(height: 14),
+        Divider(color: colors.border, height: 1),
+        const SizedBox(height: 10),
+        Text(
+          i18n.tr('config_audio_advanced'),
+          style: TextStyle(
+            color: colors.textMain,
+            fontSize: 12.5,
+            fontWeight: KoeStreamTheme.weightW590,
+          ),
+        ),
+        _subLabel(context, i18n.tr('audio_codec')),
+        KoeHairlineStrip<FfiAudioCodec>(
+          options: [
+            KoeStripOption(
+              value: FfiAudioCodec.opus,
+              label: i18n.tr('audio_opus_rec'),
+            ),
+            KoeStripOption(
+              value: FfiAudioCodec.pcm48K,
+              label: i18n.tr('audio_pcm_48k'),
             ),
           ],
+          selected: config.audioCodec,
+          onSelected: (codec) => onChanged(
+            StreamConfigHelpers.copyWith(config, audioCodec: codec),
+          ),
         ),
-      ),
+        if (config.audioCodec == FfiAudioCodec.opus) ...[
+          _subLabel(context, i18n.tr('audio_frame_duration_label')),
+          KoeHairlineStrip<FfiAudioFrameDuration>(
+            options: const [
+              KoeStripOption(
+                value: FfiAudioFrameDuration.ms10,
+                label: '10 ms',
+              ),
+              KoeStripOption(
+                value: FfiAudioFrameDuration.ms20,
+                label: '20 ms',
+              ),
+            ],
+            selected: config.audioFrameDuration,
+            onSelected: (d) => onChanged(
+              StreamConfigHelpers.copyWith(config, audioFrameDuration: d),
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            i18n.tr('audio_frame_duration_hint'),
+            style: TextStyle(color: colors.textAsh, fontSize: 11),
+          ),
+          KoeHairlineSwitch(
+            title: i18n.tr('audio_inband_fec'),
+            value: config.audioInbandFec,
+            onChanged: (v) => onChanged(
+              StreamConfigHelpers.copyWith(config, audioInbandFec: v),
+            ),
+          ),
+        ],
+      ],
     );
   }
 }

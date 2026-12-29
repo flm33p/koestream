@@ -22,8 +22,8 @@ class DiscoveredDeviceTile extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
       decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.14),
-        borderRadius: BorderRadius.circular(4),
+        color: color.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(2),
         border: Border.all(color: color.withValues(alpha: 0.4)),
       ),
       child: Text(
@@ -50,12 +50,19 @@ class DiscoveredDeviceTile extends StatelessWidget {
     };
 
     return Container(
-      padding: const EdgeInsets.all(14),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
       decoration: BoxDecoration(
-        color: colors.surface,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(
-          color: isConnected ? colors.pulseGreen : colors.border,
+        color: isConnected
+            ? colors.pulseGreen.withValues(alpha: 0.05)
+            : Colors.transparent,
+        border: Border(
+          left: BorderSide(
+            color: isConnected ? colors.pulseGreen : Colors.transparent,
+            width: 2,
+          ),
+          bottom: BorderSide(
+            color: isConnected ? colors.pulseGreen.withValues(alpha: 0.4) : colors.border,
+          ),
         ),
       ),
       child: Row(

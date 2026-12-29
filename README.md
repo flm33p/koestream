@@ -32,9 +32,12 @@
   - **WebRTC** (`str0m` sans-I/O, ICE + DTLS-SRTP, NACK/RTX, WHEP pull server in Open mode, PQC + SFrame-style AEAD in Zero-Trust mode).
   - **RTSP 1.0 / 2.0** (RFC 2326 / RFC 7826, UDP unicast, TCP interleaved `$`, `rtsps://` over TLS 1.3 PQC, automatic USB ADB tunnel transport).
   - **SRT** (`srt-tokio` listener + ISO/IEC 13818-1 MPEG-TS mux/demux, TSBPD + ARQ NAK + `TLPKTDROP`).
-- **Triple-Layer Discovery & Modular Flutter UI**:
+- **Triple-Layer Discovery, Auto-Connect & Modular Flutter UI**:
   - mDNS (`_koestream._tcp.local`), UDP broadcast beacons (`:8766`), bounded async subnet port scanner (`:8765`), and USB `adb forward` manager.
-  - Modular UI under `lib/features/{devices,av_monitor,file_share,settings,mobile_server}` with EN/ES i18n, system tray, custom hotkeys, and OLED Black Curtain.
+  - Auto-connect for paired phones with automatic recovery on brief Wi-Fi micro-drops (manual disconnect suppresses auto-reconnect until the phone restarts).
+  - Always-on PQC bidirectional file, folder, and clipboard transfer with default manual incoming confirmation, Windows Drag & Drop, Android Share Sheet integration, and Android `Downloads/KoeStream` export.
+  - Real Windows DirectShow Virtual Camera registry verification (`HKCU`/`HKLM`) with 1-click **Register / Repair Virtual Camera** button, plus guided Virtual Audio setup (official VB-CABLE link and user-confirmed VoiceMeeter install via `winget`).
+  - Persistent JSON preferences, up to 400% microphone gain boost, custom mobile quality profiles, 10-second live Mobile→PC benchmark recorder, EN/ES i18n, system tray, custom hotkeys, and OLED Black Curtain.
 
 ---
 
@@ -93,7 +96,18 @@ Source: [`docs/benchmarks/latest.md`](docs/benchmarks/latest.md) | [`docs/benchm
 | **WebRTC** | `0.32 ms` / `100.0%` | `3.60 ms` / `100.0%` | `156.94 ms` / `452.39 ms` / `99.2%` |
 | **SRT** (`40 ms` TSBPD) | `46.80 ms` / `100.0%` | `46.19 ms` / `100.0%` | `44.98 ms` / `59.41 ms` / `99.2%` |
 
-> Full 24-scenario matrix (Open vs. Zero-Trust PQC) and impairment methodology: [**docs/en/PROTOCOLS_AND_BENCHMARKS.md**](docs/en/PROTOCOLS_AND_BENCHMARKS.md).
+### Real-Device Wi-Fi LAN Snapshot (Android → Windows, Zero-Trust PQC)
+
+Measured directly via **A/V Monitor → Measure 10s (Benchmark)** (`2026-12-28`, 2 s warm-up + 10 s @ 4 Hz per scenario, 24/24 scenarios passed with `0.0%` loss).
+
+| Protocol (`1920×1080@30`) | Connect | RTT p50 / p99 | Jitter (mean) | FPS (avg / min) | Bitrate |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| **WebRTC** | `61 ms` | `18.20` / `28.46 ms` | `6.75 ms` | `29.6` / `28.0` | `4.68 Mbps` |
+| **RTSP-TCP** | `421 ms` | `16.07` / `25.88 ms` | `6.11 ms` | `30.0` / `29.0` | `5.05 Mbps` |
+| **RTSP-UDP** | `145 ms` | `19.97` / `28.17 ms` | `5.71 ms` | `30.0` / `29.0` | `5.05 Mbps` |
+| **SRT** | `65 ms` | `16.51` / `21.25 ms` | `6.66 ms` | `30.0` / `29.0` | `5.40 Mbps` |
+
+> Note: `koestream-bench` E2E results measure real sender/receiver transport overhead over `127.0.0.1` loopback (without Camera2/MediaCodec capture or Wi-Fi radio delay). Real phone-to-PC telemetry can be captured directly from Desktop **A/V Monitor → Measure 10s (Benchmark)**. Full 24-scenario matrix (Open vs. Zero-Trust PQC) and impairment methodology: [**docs/en/PROTOCOLS_AND_BENCHMARKS.md**](docs/en/PROTOCOLS_AND_BENCHMARKS.md).
 
 ---
 

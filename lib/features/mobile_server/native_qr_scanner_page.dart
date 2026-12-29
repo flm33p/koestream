@@ -138,18 +138,28 @@ class _NativeQrScannerPageState extends State<NativeQrScannerPage> {
       body: Stack(
         children: [
           if (_textureId != null)
-            Positioned.fill(child: Texture(textureId: _textureId!))
+            Positioned.fill(
+              child: ClipRect(
+                child: FittedBox(
+                  fit: BoxFit.cover,
+                  child: SizedBox(
+                    width: 720,
+                    height: 1280,
+                    child: Texture(textureId: _textureId!),
+                  ),
+                ),
+              ),
+            )
           else
             const Center(
               child: Icon(Icons.qr_code_scanner, size: 72, color: LinearPalette.ash),
             ),
-          Center(
-            child: Container(
-              width: 240,
-              height: 240,
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: LinearPalette.acidLime, width: 2),
+          const Center(
+            child: SizedBox(
+              width: 260,
+              height: 260,
+              child: CustomPaint(
+                painter: _CornerReticlePainter(color: LinearPalette.acidLime),
               ),
             ),
           ),
@@ -180,5 +190,49 @@ class _NativeQrScannerPageState extends State<NativeQrScannerPage> {
         ],
       ),
     );
+  }
+}
+
+class _CornerReticlePainter extends CustomPainter {
+  final Color color;
+
+  const _CornerReticlePainter({required this.color});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = color
+      ..strokeWidth = 2.0
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.square;
+
+    const len = 28.0;
+    final w = size.width;
+    final h = size.height;
+
+    final path = Path()
+      // Top-left
+      ..moveTo(0, len)
+      ..lineTo(0, 0)
+      ..lineTo(len, 0)
+      // Top-right
+      ..moveTo(w - len, 0)
+      ..lineTo(w, 0)
+      ..lineTo(w, len)
+      // Bottom-left
+      ..moveTo(0, h - len)
+      ..lineTo(0, h)
+      ..lineTo(len, h)
+      // Bottom-right
+      ..moveTo(w - len, h)
+      ..lineTo(w, h)
+      ..lineTo(w, h - len);
+
+    canvas.drawPath(path, paint);
+  }
+
+  @override
+  bool shouldRepaint(covariant _CornerReticlePainter oldDelegate) {
+    return oldDelegate.color != color;
   }
 }

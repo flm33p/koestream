@@ -60,6 +60,7 @@ This file documents the key open-source dependencies, platform libraries, and pr
 | :--- | :--- | :--- |
 | `com.google.zxing:core` (`3.5.3`) | Apache-2.0 | Android Y-plane QR code decoding for pairing |
 | Android SDK (`Camera2`, `MediaCodec`, `AudioRecord`, `Keystore`) | Apache-2.0 (platform) | Hardware video/audio capture, encoding, and keystore |
+| Android SDK Platform-Tools (`adb`, `AdbWinApi.dll`, `AdbWinUsbApi.dll`) | Apache-2.0 | USB ADB tunnel tool downloaded and bundled **only** into release archives by `scripts/release.py` (never committed to Git) |
 | Windows SDK (`DirectShow`, `Media Foundation`, `WASAPI`, `DPAPI`) | Microsoft Windows SDK | Hardware decoding, virtual audio routing, key protection, DirectShow filter |
 | `libavcodec` / `libswscale` (FFmpeg, Linux runtime optional) | LGPL-2.1+ (or GPL depending on distro build) | Dynamically loaded at runtime via `libloading` (not statically linked or vendored) |
 | `v4l2loopback` (Linux external kernel module) | GPL-2.0 | External OS kernel device (`/dev/videoX`) opened via standard POSIX `ioctl` |

@@ -391,3 +391,31 @@ fn rtp_video_assembler_handles_in_order_nack_and_incomplete_eviction() {
     }
     assert!(assembler.dropped_incomplete_frames() >= 1);
 }
+
+#[cfg(target_os = "windows")]
+#[test]
+fn windows_wasapi_vbcable_smoke_test() {
+    use koestream_media::platform::windows::WindowsAudioOutput;
+    use koestream_media::AudioOutputSink;
+
+    let outputs = WindowsAudioOutput::list_outputs().expect("list_outputs");
+    assert!(
+        outputs
+            .iter()
+            .all(|o| !o.name.to_ascii_lowercase().contains("16ch")),
+        "16ch virtual endpoints must be excluded from list_outputs"
+    );
+
+    if let Some(cable) = outputs
+        .iter()
+        .find(|o| o.name.to_ascii_lowercase().contains("cable input"))
+    {
+        let mut out = WindowsAudioOutput;
+        out.open(&cable.id, 48_000, 1)
+            .expect("open CABLE Input with mono 48kHz PCM");
+        let samples = vec![4000i16; 960];
+        let vu = out.push_pcm(&samples, 1.0);
+        assert!(vu > 0.0);
+        out.close();
+    }
+}

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../core/bridge/desktop_controller.dart';
 import '../../core/i18n/app_localizations.dart';
+import '../../core/theme/koe_hairline_controls.dart';
 import '../../core/theme/koestream_theme.dart';
 import 'discovered_device_tile.dart';
 import 'manual_connect_dialog.dart';
@@ -15,14 +16,22 @@ class DevicesScreen extends StatelessWidget {
   const DevicesScreen({super.key, required this.controller});
 
   Future<void> _openQrModal(BuildContext context) async {
+    final i18n = AppLocalizations.of(context);
     final data = await controller.generateQrPairing();
     if (!context.mounted || data == null) return;
-    await QrPairingModal.show(
+    final paired = await QrPairingModal.show(
       context,
       qrUri: data.qrUri,
       otpToken: data.otpToken,
       localIps: data.localIps,
+      pollTrustedPeers: controller.backend.listTrustedPeers,
     );
+    await controller.refreshTrustedPeers();
+    if (paired == true && context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(i18n.tr('pairing_success_notice'))),
+      );
+    }
   }
 
   Future<void> _openManualConnect(BuildContext context) async {
@@ -87,91 +96,106 @@ class DevicesScreen extends StatelessWidget {
                 const SizedBox(height: 12),
                 Container(
                   width: double.infinity,
-                  padding: const EdgeInsets.all(12),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 10,
+                  ),
                   decoration: BoxDecoration(
-                    color: colors.coralRed.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(6),
-                    border: Border.all(
-                      color: colors.coralRed.withValues(alpha: 0.4),
+                    color: colors.coralRed.withValues(alpha: 0.10),
+                    border: Border(
+                      left: BorderSide(color: colors.coralRed, width: 2),
                     ),
                   ),
                   child: Text(
-                    controller.lastError!,
+                    controller.lastError == 'usb_server_not_running'
+                        ? i18n.tr('usb_server_not_running_hint')
+                        : controller.lastError!,
                     style: TextStyle(color: colors.coralRed, fontSize: 12),
                   ),
                 ),
               ],
               if (controller.isConnected) ...[
                 const SizedBox(height: 16),
-                Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Row(
-                      children: [
-                        Icon(
-                          Icons.sensors_rounded,
-                          color: colors.pulseGreen,
-                          size: 20,
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                '${i18n.tr('connection_live')} • ${controller.connectedEndpoint ?? ""}',
-                                style: TextStyle(
-                                  color: colors.pulseGreen,
-                                  fontSize: 13,
-                                  fontWeight: KoeStreamTheme.weightW590,
-                                ),
-                              ),
-                              const SizedBox(height: 4),
-                              Text(
-                                '${t.activeUri} • ${t.cipherSuite} • ${t.rttMs.toStringAsFixed(1)} ms RTT • ${t.bitrateKbps.toStringAsFixed(0)} kbps',
-                                style: TextStyle(
-                                  fontFamily: KoeStreamTheme.monoFontFamily,
-                                  color: colors.textMuted,
-                                  fontSize: 11,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        OutlinedButton(
-                          onPressed: controller.disconnect,
-                          child: Text(i18n.tr('desktop_disconnect_btn')),
-                        ),
-                      ],
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 14,
+                  ),
+                  decoration: BoxDecoration(
+                    color: colors.pulseGreen.withValues(alpha: 0.05),
+                    border: Border(
+                      left: BorderSide(color: colors.pulseGreen, width: 2),
+                      top: BorderSide(color: colors.border),
+                      right: BorderSide(color: colors.border),
+                      bottom: BorderSide(color: colors.border),
                     ),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.sensors_rounded,
+                        color: colors.pulseGreen,
+                        size: 18,
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              '${i18n.tr('connection_live')} · ${controller.connectedEndpoint ?? ""}',
+                              style: TextStyle(
+                                color: colors.pulseGreen,
+                                fontSize: 12.5,
+                                fontWeight: KoeStreamTheme.weightW590,
+                              ),
+                            ),
+                            const SizedBox(height: 3),
+                            Text(
+                              '${t.activeUri} · ${t.cipherSuite} · ${t.rttMs.toStringAsFixed(1)} ms RTT · ${t.bitrateKbps.toStringAsFixed(0)} kbps',
+                              style: KoeStreamTheme.mono(
+                                context: context,
+                                color: colors.textMuted,
+                                fontSize: 11,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      OutlinedButton(
+                        onPressed: controller.disconnect,
+                        child: Text(i18n.tr('desktop_disconnect_btn')),
+                      ),
+                    ],
                   ),
                 ),
               ],
-              const SizedBox(height: 16),
+              const SizedBox(height: 24),
               UsbTunnelCard(
                 usbDevices: controller.usbDevices,
-                requirePqcOverUsb: controller.requirePqcOverUsb,
-                onRequirePqcChanged: controller.setRequirePqcOverUsb,
+                adbMissing: controller.adbMissing,
                 onRefresh: controller.refreshUsbDevices,
                 onConnect: controller.connectUsb,
+                onOpenAdbDownload: controller.openAdbDownloadPage,
+                onInstallAdbWinget: controller.launchAdbWingetInstall,
               ),
-              const SizedBox(height: 16),
+              const SizedBox(height: 24),
+              KoeSectionHeader(title: i18n.tr('devices_lan_section')),
+              const SizedBox(height: 8),
               if (controller.devices.isEmpty)
-                Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: Center(
-                      child: Text(
-                        i18n.tr(
-                          'no_active_servers_hint',
-                          params: {
-                            'port': '8765',
-                            'startLabel': i18n.tr('server_start'),
-                          },
-                        ),
-                        textAlign: TextAlign.center,
-                        style: TextStyle(color: colors.textMuted, fontSize: 13),
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 28),
+                  child: Center(
+                    child: Text(
+                      i18n.tr(
+                        'no_active_servers_hint',
+                        params: {
+                          'port': '8765',
+                          'startLabel': i18n.tr('server_start'),
+                        },
                       ),
+                      textAlign: TextAlign.center,
+                      style: TextStyle(color: colors.textMuted, fontSize: 13),
                     ),
                   ),
                 )
@@ -188,6 +212,7 @@ class DevicesScreen extends StatelessWidget {
                             onConnect: () => controller.connectToDevice(
                               ip: d.ip,
                               controlPort: d.controlPort,
+                              deviceId: d.deviceId,
                             ),
                             onDisconnect: controller.disconnect,
                           ),

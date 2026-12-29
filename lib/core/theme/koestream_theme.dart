@@ -174,12 +174,11 @@ class KoeStreamTheme {
         ),
       ),
       cardTheme: CardThemeData(
-        color: colors.surface,
+        color: Colors.transparent,
         elevation: 0,
         margin: EdgeInsets.zero,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12),
-          side: BorderSide(color: colors.border, width: 1),
+        shape: Border(
+          top: BorderSide(color: colors.border, width: 1),
         ),
       ),
       dialogTheme: DialogThemeData(
@@ -229,15 +228,15 @@ class KoeStreamTheme {
           fontWeight: weightRegular,
         ),
         border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(6),
+          borderRadius: BorderRadius.circular(2),
           borderSide: BorderSide(color: colors.border, width: 1),
         ),
         enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(6),
+          borderRadius: BorderRadius.circular(2),
           borderSide: BorderSide(color: colors.border, width: 1),
         ),
         focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(6),
+          borderRadius: BorderRadius.circular(2),
           borderSide: BorderSide(
             color: colors.textMain,
             width: 1,
@@ -251,7 +250,7 @@ class KoeStreamTheme {
           elevation: 0,
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(6),
+            borderRadius: BorderRadius.circular(2),
           ),
           textStyle: const TextStyle(
             fontFamily: uiFontFamily,
@@ -269,7 +268,7 @@ class KoeStreamTheme {
           side: BorderSide(color: colors.border, width: 1),
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(6),
+            borderRadius: BorderRadius.circular(2),
           ),
           textStyle: const TextStyle(
             fontFamily: uiFontFamily,
@@ -284,7 +283,7 @@ class KoeStreamTheme {
           foregroundColor: colors.textBody,
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(6),
+            borderRadius: BorderRadius.circular(2),
           ),
           textStyle: const TextStyle(
             fontFamily: uiFontFamily,
@@ -435,11 +434,11 @@ class KoeCard extends StatelessWidget {
   const KoeCard({
     super.key,
     required this.child,
-    this.padding = const EdgeInsets.all(20),
+    this.padding = const EdgeInsets.symmetric(vertical: 16),
     this.borderColor,
     this.backgroundColor,
     this.isElevated = false,
-    this.borderRadius = 12,
+    this.borderRadius = 0,
     this.gradient,
     this.customShadows,
   });
@@ -447,36 +446,21 @@ class KoeCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = AppThemeColors.of(context);
-    final isDark = Theme.of(context).brightness == Brightness.dark;
     final bg = backgroundColor ??
-        (isElevated ? colors.surfaceElevated : colors.surface);
+        (isElevated ? colors.surfaceElevated : Colors.transparent);
+    final edge = borderColor ?? (isElevated ? colors.borderSmoke : colors.border);
 
     return Container(
       decoration: BoxDecoration(
         color: gradient == null ? bg : null,
         gradient: gradient,
-        borderRadius: BorderRadius.circular(borderRadius),
-        border: Border.all(
-          color: borderColor ?? (isElevated ? colors.borderSmoke : colors.border),
-          width: 1,
+        borderRadius:
+            borderRadius > 0 ? BorderRadius.circular(borderRadius) : null,
+        border: Border(
+          top: BorderSide(color: edge, width: 1),
         ),
-        boxShadow: customShadows ?? [
-          BoxShadow(
-            color: isDark
-                ? Colors.black.withValues(alpha: isElevated ? 0.38 : 0.22)
-                : const Color(0x0C0F1115),
-            blurRadius: isElevated ? 18 : 10,
-            offset: Offset(0, isElevated ? 5 : 2),
-          ),
-          if (isDark)
-            BoxShadow(
-              color: Colors.white.withValues(alpha: 0.015),
-              blurRadius: 1,
-              offset: const Offset(0, 1),
-            ),
-        ],
+        boxShadow: customShadows,
       ),
-      clipBehavior: Clip.antiAlias,
       child: Material(
         color: Colors.transparent,
         child: Padding(

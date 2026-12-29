@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../core/i18n/app_localizations.dart';
+import '../../core/theme/koe_hairline_controls.dart';
 import '../../core/theme/koestream_theme.dart';
 
 /// Customizable global keyboard shortcut binding.
@@ -223,32 +224,15 @@ class ShortcutsEditor extends StatelessWidget {
       );
     }
 
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              i18n.tr('settings_shortcuts_title'),
-              style: TextStyle(
-                color: colors.textMain,
-                fontSize: 14,
-                fontWeight: KoeStreamTheme.weightW590,
-              ),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              i18n.tr('settings_shortcuts_desc'),
-              style: TextStyle(color: colors.textMuted, fontSize: 12),
-            ),
-            const SizedBox(height: 12),
-            row(i18n.tr('settings_shortcut_mute'), muteShortcut, onMuteChanged),
-            Divider(color: colors.border, height: 16),
-            row(i18n.tr('settings_shortcut_freeze'), freezeShortcut, onFreezeChanged),
-          ],
-        ),
-      ),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        KoeSectionHeader(title: i18n.tr('settings_shortcuts_title')),
+        const SizedBox(height: 8),
+        row(i18n.tr('settings_shortcut_mute'), muteShortcut, onMuteChanged),
+        Divider(color: colors.border, height: 1),
+        row(i18n.tr('settings_shortcut_freeze'), freezeShortcut, onFreezeChanged),
+      ],
     );
   }
 }

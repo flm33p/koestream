@@ -1,3 +1,4 @@
+import 'dart:ffi' as ffi;
 import 'dart:io';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'api.dart' as frb;
@@ -9,9 +10,90 @@ export 'models.dart';
 /// Quick scenario presets mapping cleanly onto `FfiStreamConfig`.
 enum StreamPreset {
   videoCall,
+  rtspLowLatency,
   obsBroadcast,
   batterySaver,
   audioOnly,
+}
+
+/// User-defined streaming preset persisted locally as JSON.
+class CustomStreamPreset {
+  final String id;
+  final String name;
+  final FfiStreamConfig config;
+
+  const CustomStreamPreset({
+    required this.id,
+    required this.name,
+    required this.config,
+  });
+
+  String summaryLabel() {
+    final proto = switch (config.protocol) {
+      FfiStreamingProtocol.webRtc => 'WebRTC',
+      FfiStreamingProtocol.rtsp => 'RTSP',
+      FfiStreamingProtocol.srt => 'SRT',
+    };
+    if (config.audioOnly) {
+      final kbps = (config.audioBitrateBps / 1000).round();
+      return 'Audio · $kbps kbps · $proto';
+    }
+    return '${config.height}p · ${config.fps} fps · $proto';
+  }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'name': name,
+        'protocol': config.protocol.index,
+        'securityMode': config.securityMode.index,
+        'width': config.width,
+        'height': config.height,
+        'fps': config.fps,
+        'videoBitrateBps': config.videoBitrateBps,
+        'audioOnly': config.audioOnly,
+        'audioBitrateBps': config.audioBitrateBps,
+        'rtspTransport': config.rtspTransport.index,
+        'srtLatencyMs': config.srtLatencyMs,
+      };
+
+  static CustomStreamPreset? fromJson(Map<String, dynamic> json) {
+    final id = json['id']?.toString();
+    final name = json['name']?.toString();
+    if (id == null || id.isEmpty || name == null || name.isEmpty) return null;
+    T enumAt<T>(List<T> values, dynamic raw, T fallback) {
+      if (raw is int && raw >= 0 && raw < values.length) return values[raw];
+      return fallback;
+    }
+
+    return CustomStreamPreset(
+      id: id,
+      name: name,
+      config: StreamConfigHelpers.defaultConfig(
+        protocol: enumAt(
+          FfiStreamingProtocol.values,
+          json['protocol'],
+          FfiStreamingProtocol.rtsp,
+        ),
+        securityMode: enumAt(
+          FfiSecurityMode.values,
+          json['securityMode'],
+          FfiSecurityMode.zeroTrustPqc,
+        ),
+        width: (json['width'] as num?)?.toInt() ?? 1280,
+        height: (json['height'] as num?)?.toInt() ?? 720,
+        fps: (json['fps'] as num?)?.toInt() ?? 30,
+        videoBitrateBps: (json['videoBitrateBps'] as num?)?.toInt() ?? 4000000,
+        audioOnly: json['audioOnly'] as bool? ?? false,
+        audioBitrateBps: (json['audioBitrateBps'] as num?)?.toInt() ?? 128000,
+        rtspTransport: enumAt(
+          FfiRtspTransportMode.values,
+          json['rtspTransport'],
+          FfiRtspTransportMode.tcpInterleaved,
+        ),
+        srtLatencyMs: (json['srtLatencyMs'] as num?)?.toInt() ?? 40,
+      ),
+    );
+  }
 }
 
 /// Abstract backend interface wrapping all `koestream-ffi` operations.
@@ -69,12 +151,30 @@ abstract class KoeStreamBackend {
     required bool muted,
     required bool monitorOnSpeakers,
   });
+  Future<void> setAudioOutputIndex({required int index});
   Future<FfiVirtualDriverStatus> getVirtualDriverStatus();
   Future<void> restartVirtualCamera();
 
   Future<int> sendFilesToPeer({required List<String> filePaths});
   Future<void> sendClipboardToPeer({required String text});
   Future<void> cancelActiveTransfer();
+  Future<void> setConfirmIncomingTransfers({required bool enabled});
+  Future<void> respondIncomingTransfer({
+    required String transferId,
+    required bool accept,
+  });
+  Future<bool> remoteConfigureBenchmark({
+    required String ip,
+    required int controlPort,
+    required FfiStreamingProtocol protocol,
+    required FfiSecurityMode securityMode,
+    required FfiRtspTransportMode rtspTransport,
+    int width = 0,
+    int height = 0,
+    int fps = 0,
+    bool restore = false,
+  });
+  ({int width, int height, int fps})? takeRemoteCaptureConfig();
 
   Stream<FfiStreamTelemetry> subscribeTelemetry();
   Stream<FfiPreviewFrame> subscribePreviewFrames();
@@ -86,8 +186,14 @@ abstract class KoeStreamBackend {
 /// Production backend backed by `koestream-ffi` (`flutter_rust_bridge` v2).
 class RustKoeStreamBackend implements KoeStreamBackend {
   bool _initialized = false;
+  void Function(int)? _setConfirmFn;
+  int Function(int, int)? _respondTransferFn;
+  void Function(int)? _setAudioOutputIdxFn;
+  int Function(int, int, int, int, int, int, int, int, int, int, int, int)?
+      _remoteBenchCfgFn;
+  int Function()? _takeRemoteCapCfgFn;
 
-  ExternalLibrary? _resolveExternalLibrary() {
+  String? _resolveLibraryPath() {
     if (Platform.isWindows) {
       final exeDir = File(Platform.resolvedExecutable).parent.path;
       final candidates = [
@@ -97,7 +203,7 @@ class RustKoeStreamBackend implements KoeStreamBackend {
       ];
       for (final path in candidates) {
         if (File(path).existsSync()) {
-          return ExternalLibrary.open(path);
+          return path;
         }
       }
       return null;
@@ -111,7 +217,7 @@ class RustKoeStreamBackend implements KoeStreamBackend {
       ];
       for (final path in candidates) {
         if (File(path).existsSync()) {
-          return ExternalLibrary.open(path);
+          return path;
         }
       }
       return null;
@@ -122,7 +228,58 @@ class RustKoeStreamBackend implements KoeStreamBackend {
   @override
   Future<void> initialize() async {
     if (_initialized) return;
-    await RustLib.init(externalLibrary: _resolveExternalLibrary());
+    final resolvedPath = _resolveLibraryPath();
+    final extLib =
+        resolvedPath != null ? ExternalLibrary.open(resolvedPath) : null;
+    await RustLib.init(externalLibrary: extLib);
+    try {
+      final ffi.DynamicLibrary dylib = Platform.isAndroid
+          ? ffi.DynamicLibrary.open('libkoestream_ffi.so')
+          : (resolvedPath != null
+              ? ffi.DynamicLibrary.open(resolvedPath)
+              : ffi.DynamicLibrary.process());
+      _setConfirmFn = dylib.lookupFunction<ffi.Void Function(ffi.Uint8),
+          void Function(int)>('koestream_set_confirm_incoming');
+      _respondTransferFn = dylib.lookupFunction<
+          ffi.Uint8 Function(ffi.Uint64, ffi.Uint8),
+          int Function(int, int)>('koestream_respond_incoming_transfer');
+      _setAudioOutputIdxFn = dylib.lookupFunction<
+          ffi.Void Function(ffi.Int32),
+          void Function(int)>('koestream_set_audio_output_index');
+      _remoteBenchCfgFn = dylib.lookupFunction<
+          ffi.Int32 Function(
+            ffi.Uint8,
+            ffi.Uint8,
+            ffi.Uint8,
+            ffi.Uint8,
+            ffi.Uint16,
+            ffi.Uint8,
+            ffi.Uint8,
+            ffi.Uint8,
+            ffi.Uint32,
+            ffi.Uint32,
+            ffi.Uint32,
+            ffi.Uint8,
+          ),
+          int Function(
+            int,
+            int,
+            int,
+            int,
+            int,
+            int,
+            int,
+            int,
+            int,
+            int,
+            int,
+            int,
+          )>('koestream_remote_configure_benchmark');
+      _takeRemoteCapCfgFn =
+          dylib.lookupFunction<ffi.Uint64 Function(), int Function()>(
+        'koestream_take_remote_capture_config',
+      );
+    } catch (_) {}
     _initialized = true;
   }
 
@@ -257,6 +414,11 @@ class RustKoeStreamBackend implements KoeStreamBackend {
       );
 
   @override
+  Future<void> setAudioOutputIndex({required int index}) async {
+    _setAudioOutputIdxFn?.call(index);
+  }
+
+  @override
   Future<FfiVirtualDriverStatus> getVirtualDriverStatus() =>
       frb.getVirtualDriverStatus();
 
@@ -273,6 +435,79 @@ class RustKoeStreamBackend implements KoeStreamBackend {
 
   @override
   Future<void> cancelActiveTransfer() => frb.cancelActiveTransfer();
+
+  @override
+  Future<void> setConfirmIncomingTransfers({required bool enabled}) async {
+    _setConfirmFn?.call(enabled ? 1 : 0);
+  }
+
+  @override
+  Future<void> respondIncomingTransfer({
+    required String transferId,
+    required bool accept,
+  }) async {
+    final parsed =
+        BigInt.tryParse(transferId.trim(), radix: 16)?.toSigned(64).toInt();
+    if (parsed != null) {
+      _respondTransferFn?.call(parsed, accept ? 1 : 0);
+    }
+  }
+
+  @override
+  Future<bool> remoteConfigureBenchmark({
+    required String ip,
+    required int controlPort,
+    required FfiStreamingProtocol protocol,
+    required FfiSecurityMode securityMode,
+    required FfiRtspTransportMode rtspTransport,
+    int width = 0,
+    int height = 0,
+    int fps = 0,
+    bool restore = false,
+  }) async {
+    final fn = _remoteBenchCfgFn;
+    if (fn == null) return false;
+    final parts = ip.trim().split('.');
+    if (parts.length != 4) return false;
+    final octets = parts.map(int.tryParse).toList();
+    if (octets.any((o) => o == null || o < 0 || o > 255)) return false;
+    final protoIdx = switch (protocol) {
+      FfiStreamingProtocol.webRtc => 0,
+      FfiStreamingProtocol.rtsp => 1,
+      FfiStreamingProtocol.srt => 2,
+    };
+    final secIdx = securityMode == FfiSecurityMode.zeroTrustPqc ? 1 : 0;
+    final rtspTcp =
+        rtspTransport == FfiRtspTransportMode.tcpInterleaved ? 1 : 0;
+    final rc = fn(
+      octets[0]!,
+      octets[1]!,
+      octets[2]!,
+      octets[3]!,
+      controlPort,
+      protoIdx,
+      secIdx,
+      rtspTcp,
+      width,
+      height,
+      fps,
+      restore ? 1 : 0,
+    );
+    return rc == 0;
+  }
+
+  @override
+  ({int width, int height, int fps})? takeRemoteCaptureConfig() {
+    final fn = _takeRemoteCapCfgFn;
+    if (fn == null) return null;
+    final packed = fn();
+    if (packed == 0) return null;
+    final w = (packed >> 32) & 0xFFFFFFFF;
+    final h = (packed >> 16) & 0xFFFF;
+    final fps = packed & 0xFFFF;
+    if (w == 0 || h == 0 || fps == 0) return null;
+    return (width: w, height: h, fps: fps);
+  }
 
   @override
   Stream<FfiStreamTelemetry> subscribeTelemetry() => frb.subscribeTelemetry();
@@ -301,11 +536,23 @@ class StreamConfigHelpers {
       case StreamPreset.videoCall:
         return defaultConfig(
           protocol: FfiStreamingProtocol.webRtc,
-          width: 1280,
-          height: 720,
+          securityMode: FfiSecurityMode.zeroTrustPqc,
+          width: 1920,
+          height: 1080,
           fps: 30,
-          videoBitrateBps: 4000000,
+          videoBitrateBps: 5000000,
           audioBitrateBps: 128000,
+        );
+      case StreamPreset.rtspLowLatency:
+        return defaultConfig(
+          protocol: FfiStreamingProtocol.rtsp,
+          securityMode: FfiSecurityMode.open,
+          rtspTransport: FfiRtspTransportMode.udpUnicast,
+          width: 1920,
+          height: 1080,
+          fps: 30,
+          videoBitrateBps: 6000000,
+          audioBitrateBps: 192000,
         );
       case StreamPreset.obsBroadcast:
         return defaultConfig(
@@ -320,9 +567,10 @@ class StreamConfigHelpers {
       case StreamPreset.batterySaver:
         return defaultConfig(
           protocol: FfiStreamingProtocol.webRtc,
+          securityMode: FfiSecurityMode.zeroTrustPqc,
           width: 960,
           height: 540,
-          fps: 30,
+          fps: 24,
           videoBitrateBps: 2000000,
           audioBitrateBps: 64000,
         );

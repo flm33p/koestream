@@ -2,6 +2,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import '../../core/bridge/koestream_client.dart';
 import '../../core/i18n/app_localizations.dart';
+import '../../core/theme/koe_hairline_controls.dart';
 import '../../core/theme/koestream_theme.dart';
 
 /// Throttled RGBA preview viewport for the A/V Test Monitor tab.
@@ -90,46 +91,30 @@ class _LivePreviewSurfaceState extends State<LivePreviewSurface> {
     final colors = AppThemeColors.of(context);
     final deg = widget.rotationQuarters * 90;
 
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Wrap(
-              spacing: 12,
-              runSpacing: 4,
-              alignment: WrapAlignment.spaceBetween,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                Text(
-                  i18n.tr('av_test_video_title'),
-                  style: TextStyle(
-                    color: colors.textMain,
-                    fontSize: 14,
-                    fontWeight: KoeStreamTheme.weightW590,
-                  ),
-                ),
-                Text(
-                  '${widget.telemetry.rttMs.toStringAsFixed(1)} ms RTT • ${widget.telemetry.jitterMs.toStringAsFixed(1)} ms jitter • ${widget.telemetry.bitrateKbps.toStringAsFixed(0)} kbps',
-                  style: TextStyle(
-                    fontFamily: KoeStreamTheme.monoFontFamily,
-                    fontSize: 11,
-                    color: colors.textMuted,
-                  ),
-                ),
-              ],
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        KoeSectionHeader(
+          title: i18n.tr('av_test_video_title'),
+          trailing: Text(
+            '${widget.telemetry.rttMs.toStringAsFixed(1)} ms RTT · ${widget.telemetry.jitterMs.toStringAsFixed(1)} ms jitter · ${widget.telemetry.bitrateKbps.toStringAsFixed(0)} kbps',
+            style: KoeStreamTheme.mono(
+              context: context,
+              fontSize: 11,
+              color: colors.textMuted,
             ),
-            const SizedBox(height: 12),
-            AspectRatio(
-              aspectRatio: 16 / 9,
-              child: Container(
-                decoration: BoxDecoration(
-                  color: LinearPalette.oledBlack,
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: colors.border),
-                ),
-                clipBehavior: Clip.antiAlias,
+          ),
+        ),
+        const SizedBox(height: 12),
+        AspectRatio(
+          aspectRatio: 16 / 9,
+          child: Container(
+            decoration: BoxDecoration(
+              color: LinearPalette.oledBlack,
+              borderRadius: BorderRadius.circular(2),
+              border: Border.all(color: colors.border),
+            ),
+            clipBehavior: Clip.antiAlias,
                 child: _decoded != null
                     ? RawImage(
                         image: _decoded,
@@ -192,8 +177,6 @@ class _LivePreviewSurfaceState extends State<LivePreviewSurface> {
               ],
             ),
           ],
-        ),
-      ),
     );
   }
 }

@@ -1,37 +1,108 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:qr_flutter/qr_flutter.dart';
+import '../../core/bridge/koestream_client.dart';
 import '../../core/i18n/app_localizations.dart';
 import '../../core/theme/koestream_theme.dart';
 
 /// Modal displaying the compact `koestream://pair?data=...` QR code
 /// (X25519 public key + ML-KEM-768 SHA-256 commitment) and 6-digit OTP PIN.
-class QrPairingModal extends StatelessWidget {
+/// Automatically closes with `true` when a new or refreshed pairing completes.
+class QrPairingModal extends StatefulWidget {
   final String qrUri;
   final String otpToken;
   final List<String> localIps;
+  final Future<List<FfiTrustedPeer>> Function()? pollTrustedPeers;
 
   const QrPairingModal({
     super.key,
     required this.qrUri,
     required this.otpToken,
     required this.localIps,
+    this.pollTrustedPeers,
   });
 
-  static Future<void> show(
+  static Future<bool?> show(
     BuildContext context, {
     required String qrUri,
     required String otpToken,
     required List<String> localIps,
+    Future<List<FfiTrustedPeer>> Function()? pollTrustedPeers,
   }) {
-    return showDialog<void>(
+    return showDialog<bool>(
       context: context,
       builder: (_) => QrPairingModal(
         qrUri: qrUri,
         otpToken: otpToken,
         localIps: localIps,
+        pollTrustedPeers: pollTrustedPeers,
       ),
     );
+  }
+
+  @override
+  State<QrPairingModal> createState() => _QrPairingModalState();
+}
+
+class _QrPairingModalState extends State<QrPairingModal> {
+  Timer? _pollTimer;
+  Map<String, String>? _initialPeers;
+  bool _checking = false;
+  bool _closed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final poller = widget.pollTrustedPeers;
+    if (poller != null) {
+      unawaited(_initPoller(poller));
+    }
+  }
+
+  Future<void> _initPoller(
+    Future<List<FfiTrustedPeer>> Function() poller,
+  ) async {
+    try {
+      final list = await poller();
+      _initialPeers = {for (final p in list) p.peerId: p.pairedAtIso};
+    } catch (_) {
+      _initialPeers = {};
+    }
+    if (!mounted || _closed) return;
+    _pollTimer = Timer.periodic(
+      const Duration(milliseconds: 800),
+      (_) => unawaited(_checkForNewPairing(poller)),
+    );
+  }
+
+  Future<void> _checkForNewPairing(
+    Future<List<FfiTrustedPeer>> Function() poller,
+  ) async {
+    if (_checking || _closed || !mounted || _initialPeers == null) return;
+    _checking = true;
+    try {
+      final current = await poller();
+      final baseline = _initialPeers!;
+      final pairedNow = current.any(
+        (p) => !baseline.containsKey(p.peerId) || baseline[p.peerId] != p.pairedAtIso,
+      );
+      if (pairedNow && mounted && !_closed) {
+        _closed = true;
+        _pollTimer?.cancel();
+        Navigator.of(context).pop(true);
+      }
+    } catch (_) {
+    } finally {
+      _checking = false;
+    }
+  }
+
+  @override
+  void dispose() {
+    _closed = true;
+    _pollTimer?.cancel();
+    super.dispose();
   }
 
   @override
@@ -42,7 +113,7 @@ class QrPairingModal extends StatelessWidget {
     return AlertDialog(
       title: Text(i18n.tr('desktop_qr_modal_title')),
       content: SizedBox(
-        width: 340,
+        width: 360,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -53,15 +124,17 @@ class QrPairingModal extends StatelessWidget {
             ),
             const SizedBox(height: 16),
             Container(
-              padding: const EdgeInsets.all(12),
+              padding: const EdgeInsets.all(14),
               decoration: BoxDecoration(
                 color: Colors.white,
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BorderRadius.circular(2),
                 border: Border.all(color: colors.border),
               ),
               child: QrImageView(
-                data: qrUri,
-                size: 200,
+                data: widget.qrUri,
+                size: 260,
+                gapless: true,
+                errorCorrectionLevel: QrErrorCorrectLevel.L,
                 backgroundColor: Colors.white,
                 eyeStyle: const QrEyeStyle(
                   eyeShape: QrEyeShape.square,
@@ -77,7 +150,7 @@ class QrPairingModal extends StatelessWidget {
             InkWell(
               borderRadius: BorderRadius.circular(6),
               onTap: () {
-                Clipboard.setData(ClipboardData(text: otpToken));
+                Clipboard.setData(ClipboardData(text: widget.otpToken));
                 ScaffoldMessenger.of(context).showSnackBar(
                   SnackBar(content: Text(i18n.tr('pairing_code_authorized'))),
                 );
@@ -97,7 +170,7 @@ class QrPairingModal extends StatelessWidget {
                       style: TextStyle(color: colors.textMuted, fontSize: 12),
                     ),
                     Text(
-                      otpToken,
+                      widget.otpToken,
                       style: TextStyle(
                         fontFamily: KoeStreamTheme.monoFontFamily,
                         fontSize: 16,
@@ -114,7 +187,7 @@ class QrPairingModal extends StatelessWidget {
             ),
             const SizedBox(height: 10),
             Text(
-              localIps.join(' • '),
+              widget.localIps.join(' • '),
               textAlign: TextAlign.center,
               style: TextStyle(
                 fontFamily: KoeStreamTheme.monoFontFamily,
@@ -127,7 +200,7 @@ class QrPairingModal extends StatelessWidget {
       ),
       actions: [
         FilledButton(
-          onPressed: () => Navigator.of(context).pop(),
+          onPressed: () => Navigator.of(context).pop(false),
           child: const Text('OK'),
         ),
       ],

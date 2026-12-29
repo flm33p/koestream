@@ -993,6 +993,12 @@ impl MediaTransport for RtspTransport {
                             ).await;
                             break;
                         }
+                        item = read_rtsp_item(&mut *stream, &mut carry) => {
+                            match item {
+                                Ok(Some(RtspStreamItem::Response(_))) | Ok(Some(RtspStreamItem::Interleaved { .. })) => {}
+                                Ok(None) | Err(_) => break,
+                            }
+                        }
                         res = recv_opt_udp(&video_udp, &mut v_buf) => {
                             if let Ok(n) = res {
                                 let raw = if let Some(cipher) = v_cipher.as_mut() {

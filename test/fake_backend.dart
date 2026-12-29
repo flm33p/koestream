@@ -6,6 +6,7 @@ class FakeKoeStreamBackend implements KoeStreamBackend {
   bool initialized = false;
   bool previewEnabled = false;
   bool serverRunning = false;
+  bool confirmIncomingTransfers = true;
   FfiStreamConfig? lastServerConfig;
   String? lastConnectedUri;
 
@@ -185,6 +186,9 @@ class FakeKoeStreamBackend implements KoeStreamBackend {
   }) async {}
 
   @override
+  Future<void> setAudioOutputIndex({required int index}) async {}
+
+  @override
   Future<FfiVirtualDriverStatus> getVirtualDriverStatus() async =>
       const FfiVirtualDriverStatus(
         vcamAvailable: true,
@@ -208,6 +212,34 @@ class FakeKoeStreamBackend implements KoeStreamBackend {
   Future<void> cancelActiveTransfer() async {}
 
   @override
+  Future<void> setConfirmIncomingTransfers({required bool enabled}) async {
+    confirmIncomingTransfers = enabled;
+  }
+
+  @override
+  Future<void> respondIncomingTransfer({
+    required String transferId,
+    required bool accept,
+  }) async {}
+
+  @override
+  Future<bool> remoteConfigureBenchmark({
+    required String ip,
+    required int controlPort,
+    required FfiStreamingProtocol protocol,
+    required FfiSecurityMode securityMode,
+    required FfiRtspTransportMode rtspTransport,
+    int width = 0,
+    int height = 0,
+    int fps = 0,
+    bool restore = false,
+  }) async =>
+      true;
+
+  @override
+  ({int width, int height, int fps})? takeRemoteCaptureConfig() => null;
+
+  @override
   Stream<FfiStreamTelemetry> subscribeTelemetry() => _telemetryCtrl.stream;
 
   @override
@@ -224,6 +256,29 @@ class FakeKoeStreamBackend implements KoeStreamBackend {
   @override
   Stream<FfiClipboardNotice> subscribeClipboardNotices() =>
       _clipboardCtrl.stream;
+
+  void emitDiscoveredDevices(List<FfiDiscoveredDevice> devices) {
+    _devicesCtrl.add(devices);
+  }
+
+  void emitTelemetry({required bool connected}) {
+    _telemetryCtrl.add(FfiStreamTelemetry(
+      connected: connected,
+      serverRunning: false,
+      activeClients: connected ? 1 : 0,
+      fps: connected ? 30 : 0,
+      bitrateKbps: connected ? 4500 : 0,
+      rttMs: connected ? 12.5 : 0,
+      packetLossPct: 0,
+      jitterMs: connected ? 1.8 : 0,
+      audioVuRms: 0,
+      activeUri: connected ? 'http://192.168.1.99:8768/whep' : '',
+      cipherSuite: connected ? 'Zero-Trust PQC (X25519 + ML-KEM-768)' : '',
+      packetsSent: BigInt.zero,
+      packetsReceived: BigInt.zero,
+      keyframeRequests: BigInt.zero,
+    ));
+  }
 
   void dispose() {
     _telemetryCtrl.close();

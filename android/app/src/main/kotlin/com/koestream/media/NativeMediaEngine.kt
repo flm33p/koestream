@@ -16,6 +16,7 @@ import android.os.Looper
 import android.util.Range
 import android.view.Surface
 import com.google.zxing.*
+import com.google.zxing.common.GlobalHistogramBinarizer
 import com.google.zxing.common.HybridBinarizer
 import io.flutter.plugin.common.EventChannel
 import io.flutter.view.TextureRegistry
@@ -695,10 +696,10 @@ class NativeMediaEngine(
 
         val textureEntry = textureRegistry.createSurfaceTexture()
         val surfaceTexture: SurfaceTexture = textureEntry.surfaceTexture()
-        surfaceTexture.setDefaultBufferSize(640, 480)
+        surfaceTexture.setDefaultBufferSize(1280, 720)
         val previewSurface = Surface(surfaceTexture)
 
-        val reader = ImageReader.newInstance(640, 480, ImageFormat.YUV_420_888, 2)
+        val reader = ImageReader.newInstance(1280, 720, ImageFormat.YUV_420_888, 2)
         reader.setOnImageAvailableListener({ imgReader ->
             val image = try {
                 imgReader.acquireLatestImage()
@@ -717,21 +718,52 @@ class NativeMediaEngine(
                     val rem = yBuffer.remaining().coerceAtMost(yBytes.size)
                     yBuffer.get(yBytes, 0, rem)
 
-                    val source = PlanarYUVLuminanceSource(
+                    val frameW = w.coerceAtMost(rowStride)
+                    val cropLeft = (frameW * 16) / 100
+                    val cropTop = (h * 16) / 100
+                    val cropW = ((frameW * 68) / 100).coerceAtLeast(1)
+                    val cropH = ((h * 68) / 100).coerceAtLeast(1)
+
+                    val centerSource = PlanarYUVLuminanceSource(
+                        yBytes,
+                        rowStride,
+                        h,
+                        cropLeft,
+                        cropTop,
+                        cropW,
+                        cropH,
+                        false
+                    )
+                    val fullSource = PlanarYUVLuminanceSource(
                         yBytes,
                         rowStride,
                         h,
                         0,
                         0,
-                        w.coerceAtMost(rowStride),
+                        frameW,
                         h,
                         false
                     )
-                    val bitmap = BinaryBitmap(HybridBinarizer(source))
                     val result = try {
-                        zxingReader.decodeWithState(bitmap)
+                        zxingReader.decodeWithState(
+                            BinaryBitmap(HybridBinarizer(centerSource))
+                        )
                     } catch (_: NotFoundException) {
-                        null
+                        zxingReader.reset()
+                        try {
+                            zxingReader.decodeWithState(
+                                BinaryBitmap(HybridBinarizer(fullSource))
+                            )
+                        } catch (_: NotFoundException) {
+                            zxingReader.reset()
+                            try {
+                                zxingReader.decodeWithState(
+                                    BinaryBitmap(GlobalHistogramBinarizer(fullSource))
+                                )
+                            } catch (_: NotFoundException) {
+                                null
+                            }
+                        }
                     } finally {
                         zxingReader.reset()
                     }
@@ -800,6 +832,14 @@ class NativeMediaEngine(
                 set(
                     CaptureRequest.CONTROL_AF_MODE,
                     CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE
+                )
+                set(
+                    CaptureRequest.CONTROL_AE_MODE,
+                    CaptureRequest.CONTROL_AE_MODE_ON
+                )
+                set(
+                    CaptureRequest.CONTROL_AWB_MODE,
+                    CaptureRequest.CONTROL_AWB_MODE_AUTO
                 )
                 set(
                     CaptureRequest.FLASH_MODE,

@@ -5,21 +5,16 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="color-scheme" content="dark" />
   <title>KoeStream v1.0.0 — Architecture &amp; Benchmarks</title>
-  <meta name="description" content="Interactive SVG native data-plane architecture diagram and reproducible loopback benchmark dashboard for KoeStream v1.0.0." />
+  <meta name="description" content="Interactive native data-plane architecture diagram, protocol comparison, and real Android-to-PC benchmark results for KoeStream v1.0.0." />
   <link rel="icon" href="./assets/icon.png" type="image/png" />
-  <link rel="stylesheet" href="./styles.css" />
-  <script defer src="./app.js"></script>
+  <link rel="stylesheet" href="./styles.css?v=1.0.11" />
+  <script defer src="./app.js?v=1.0.11"></script>
 </head>
 <body>
   <header class="site-header">
     <div class="container header-inner">
       <a class="brand" href="./index.html">
-        <span class="brand-mark" aria-hidden="true">
-          <svg width="12" height="12" viewBox="0 0 12 12" fill="none">
-            <rect x="1.5" y="2.5" width="6" height="7" rx="1.5" fill="currentColor"/>
-            <path d="M8.5 4.8L11 3.2v5.6L8.5 7.2V4.8z" fill="currentColor"/>
-          </svg>
-        </span>
+        <img class="brand-icon" src="./assets/icon.png" alt="KoeStream" width="26" height="26" />
         <span>KoeStream</span>
         <span class="brand-ver">v1.0.0</span>
       </a>
@@ -48,108 +43,98 @@
     <section class="hero" style="padding-block: 3.5rem 3rem;">
       <div class="container">
         <p class="section-eyebrow" data-i18n="eng.eyebrow">SYSTEM ARCHITECTURE &amp; BENCHMARKS</p>
-        <h1 class="hero-title" style="font-size: clamp(2rem, 4.2vw, 3.25rem); margin-block-start: 0.5rem;" data-i18n="eng.title">Zero-Dart-GC data-plane, verified with real measurements.</h1>
-        <p class="hero-sub" style="max-inline-size: 68ch; margin-block-start: 1rem;" data-i18n="eng.desc">Click any stage in the SVG diagram to inspect its crates, files, and native boundaries. Benchmark numbers below load directly from latest.json.</p>
+        <h1 class="hero-title" style="font-size: clamp(2rem, 4.2vw, 3.25rem); margin-block-start: 0.5rem;" data-i18n="eng.title">Zero-Dart-GC data-plane, verified on real devices.</h1>
+        <p class="hero-sub" style="max-inline-size: 68ch; margin-block-start: 1rem;" data-i18n="eng.desc">Select any stage in the pipeline below to inspect its crates, files, and native boundaries. Benchmark results load directly from latest.json.</p>
         <div class="cta-group" style="margin-block-start: 1.5rem;">
-          <a class="btn-primary" href="#benchmarks">Jump to Benchmarks</a>
-          <a class="btn-ghost" href="https://github.com/flm33p/koestream/blob/main/docs/en/adr/ADR-005-rust-core-pqc-native-pipelines.md" target="_blank" rel="noopener noreferrer">Read ADR-005 →</a>
+          <a class="btn-primary" href="#benchmarks" data-i18n="eng.cta_bench">Jump to Benchmarks</a>
+          <a class="btn-ghost" href="#protocols" data-i18n="eng.cta_proto">Compare Protocols</a>
+          <a class="btn-ghost" href="https://github.com/flm33p/koestream/blob/main/docs/en/adr/ADR-005-rust-core-pqc-native-pipelines.md" target="_blank" rel="noopener noreferrer">ADR-005 →</a>
         </div>
       </div>
     </section>
 
-    <!-- Interactive SVG Architecture Diagram -->
+    <!-- Redesigned Responsive Interactive Architecture Diagram -->
     <section id="architecture" class="section">
       <div class="container">
         <div class="section-header">
           <div>
             <p class="section-eyebrow">DATA-PLANE</p>
-            <h2 class="section-title" data-i18n="arch.title">Interactive Native Pipeline Diagram</h2>
-            <p class="section-desc" data-i18n="arch.hint">Select a layer node below to inspect implementation details.</p>
+            <h2 class="section-title" data-i18n="arch.title">Interactive Native Pipeline</h2>
+            <p class="section-desc" data-i18n="arch.hint">Select a layer to inspect its implementation, crates, and source files.</p>
           </div>
         </div>
 
-        <div class="card">
-          <div class="arch-scroll">
-            <svg class="arch-svg" viewBox="0 0 960 270" role="img" aria-label="KoeStream Native Data-Plane Architecture">
-              <defs>
-                <marker id="ks-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-                  <path d="M 0 1 L 10 5 L 0 9 z" fill="#e4f222"/>
-                </marker>
-                <marker id="ks-arrow-muted" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-                  <path d="M 0 1 L 10 5 L 0 9 z" fill="#62666d"/>
-                </marker>
-              </defs>
+        <div class="arch-canvas">
+          <div class="arch-flow-grid">
+            <!-- Stage 1: Android Capture -->
+            <div class="arch-stage-col">
+              <div class="arch-col-label" data-i18n="arch.col_capture">01 · CAPTURE</div>
+              <button type="button" class="arch-node arch-node-btn accent-lime" data-node="android">
+                <span class="arch-node-tag">ANDROID · KOTLIN + JNI</span>
+                <span class="arch-node-title">Camera2 + MediaCodec</span>
+                <span class="arch-node-meta">H.264 / H.265 / AV1 · AudioRecord 48 kHz</span>
+                <span class="arch-node-pill">Zero-copy DirectByteBuffer</span>
+              </button>
+            </div>
 
-              <!-- Android -->
-              <g class="arch-node" data-node="android" tabindex="0" role="button" aria-label="Android Sender">
-                <rect class="node-frame" x="12" y="24" width="180" height="148" rx="10"/>
-                <text x="26" y="48" fill="#e4f222" font-size="11" font-family="monospace">ANDROID SENDER</text>
-                <text x="26" y="76" fill="#ffffff" font-size="13" font-weight="500">Camera2 + MediaCodec</text>
-                <text x="26" y="95" fill="#8a8f98" font-size="11">H.264 / H.265 / AV1</text>
-                <text x="26" y="122" fill="#ffffff" font-size="13" font-weight="500">AudioRecord 48 kHz</text>
-                <text x="26" y="142" fill="#02b8cc" font-size="11" font-family="monospace">JNI DirectByteBuffer</text>
-              </g>
+            <div class="arch-arrow" aria-hidden="true">→</div>
 
-              <!-- Rust Core Container -->
-              <rect x="228" y="12" width="464" height="172" rx="12" fill="#0f1011" stroke="#383b3f" stroke-dasharray="4 4"/>
-              <text x="244" y="34" fill="#d0d6e0" font-size="11" font-family="monospace">RUST 5-CRATE WORKSPACE (rust/crates/*)</text>
+            <!-- Stage 2: Rust 5-Crate Core -->
+            <div class="arch-stage-col arch-stage-core">
+              <div class="arch-col-label" data-i18n="arch.col_core">02 · RUST 5-CRATE CORE (rust/crates/*)</div>
+              <div class="arch-crate-stack">
+                <button type="button" class="arch-node arch-node-btn accent-teal" data-node="media">
+                  <div class="arch-node-row">
+                    <span class="arch-node-tag">koestream-media</span>
+                    <span class="arch-node-pill">SIMD 22.91×</span>
+                  </div>
+                  <span class="arch-node-meta">RTP (H.264 / H.265 / AV1) · MPEG-TS · opus-pure · PCM</span>
+                </button>
+                <button type="button" class="arch-node arch-node-btn accent-green" data-node="crypto">
+                  <div class="arch-node-row">
+                    <span class="arch-node-tag">koestream-crypto</span>
+                    <span class="arch-node-pill">FIPS 203</span>
+                  </div>
+                  <span class="arch-node-meta">X25519 + ML-KEM-768 · TLS 1.3 PQC · ChaCha20-Poly1305</span>
+                </button>
+                <button type="button" class="arch-node arch-node-btn accent-violet is-active" data-node="transport">
+                  <div class="arch-node-row">
+                    <span class="arch-node-tag">koestream-transport</span>
+                    <span class="arch-node-pill">3 Protocols</span>
+                  </div>
+                  <span class="arch-node-meta">WebRTC (str0m) · RTSP 1.0/2.0 · SRT · Discovery · E2EE Files</span>
+                </button>
+              </div>
+            </div>
 
-              <g class="arch-node" data-node="media" tabindex="0" role="button" aria-label="koestream-media">
-                <rect class="node-frame" x="244" y="46" width="136" height="120" rx="8"/>
-                <text x="256" y="70" fill="#02b8cc" font-size="11" font-family="monospace">koestream-media</text>
-                <text x="256" y="94" fill="#ffffff" font-size="12">RTP · MPEG-TS</text>
-                <text x="256" y="114" fill="#8a8f98" font-size="11">opus-pure · PCM</text>
-                <text x="256" y="134" fill="#8a8f98" font-size="11">SIMD 22.91×</text>
-              </g>
+            <div class="arch-arrow" aria-hidden="true">→</div>
 
-              <g class="arch-node" data-node="crypto" tabindex="0" role="button" aria-label="koestream-crypto">
-                <rect class="node-frame" x="392" y="46" width="136" height="120" rx="8"/>
-                <text x="404" y="70" fill="#27a644" font-size="11" font-family="monospace">koestream-crypto</text>
-                <text x="404" y="94" fill="#ffffff" font-size="12">X25519 + ML-KEM</text>
-                <text x="404" y="114" fill="#8a8f98" font-size="11">TLS 1.3 PQC</text>
-                <text x="404" y="134" fill="#8a8f98" font-size="11">ChaCha20 AEAD</text>
-              </g>
-
-              <g class="arch-node is-active" data-node="transport" tabindex="0" role="button" aria-label="koestream-transport">
-                <rect class="node-frame" x="540" y="46" width="136" height="120" rx="8"/>
-                <text x="552" y="70" fill="#6366f1" font-size="11" font-family="monospace">transport</text>
-                <text x="552" y="94" fill="#ffffff" font-size="12">WebRTC (str0m)</text>
-                <text x="552" y="114" fill="#8a8f98" font-size="11">RTSP 1.0 / 2.0</text>
-                <text x="552" y="134" fill="#8a8f98" font-size="11">SRT + Discovery</text>
-              </g>
-
-              <!-- Desktop Windows -->
-              <g class="arch-node" data-node="windows" tabindex="0" role="button" aria-label="Windows Native Pipeline">
-                <rect class="node-frame" x="728" y="16" width="218" height="76" rx="10"/>
-                <text x="742" y="38" fill="#e4f222" font-size="11" font-family="monospace">WINDOWS (C++17)</text>
-                <text x="742" y="59" fill="#ffffff" font-size="12">WMF → DirectShow (HKCU, MIT)</text>
-                <text x="742" y="77" fill="#8a8f98" font-size="11">WASAPI Virtual Mic</text>
-              </g>
-
-              <!-- Desktop Linux -->
-              <g class="arch-node" data-node="linux" tabindex="0" role="button" aria-label="Linux Native Pipeline">
-                <rect class="node-frame" x="728" y="106" width="218" height="76" rx="10"/>
-                <text x="742" y="128" fill="#e4f222" font-size="11" font-family="monospace">LINUX (NATIVE)</text>
-                <text x="742" y="149" fill="#ffffff" font-size="12">libavcodec (VA-API / CPU)</text>
-                <text x="742" y="167" fill="#8a8f98" font-size="11">v4l2loopback · PipeWire</text>
-              </g>
-
-              <!-- FFI / Flutter Control Plane -->
-              <g class="arch-node" data-node="ffi" tabindex="0" role="button" aria-label="koestream-ffi and Flutter UI">
-                <rect class="node-frame" x="244" y="206" width="432" height="50" rx="8"/>
-                <text x="260" y="236" fill="#d0d6e0" font-size="12" font-family="monospace">koestream-ffi (FRB v2) ↔ Flutter UI (Control + 4 Hz Telemetry + Preview)</text>
-              </g>
-
-              <!-- Connectors -->
-              <line x1="192" y1="106" x2="240" y2="106" stroke="#e4f222" stroke-width="1.6" marker-end="url(#ks-arrow)"/>
-              <line x1="380" y1="106" x2="389" y2="106" stroke="#62666d" stroke-width="1.4" marker-end="url(#ks-arrow-muted)"/>
-              <line x1="528" y1="106" x2="537" y2="106" stroke="#62666d" stroke-width="1.4" marker-end="url(#ks-arrow-muted)"/>
-              <line x1="676" y1="86" x2="724" y2="56" stroke="#e4f222" stroke-width="1.6" marker-end="url(#ks-arrow)"/>
-              <line x1="676" y1="126" x2="724" y2="144" stroke="#e4f222" stroke-width="1.6" marker-end="url(#ks-arrow)"/>
-              <line x1="460" y1="206" x2="460" y2="170" stroke="#62666d" stroke-width="1.4" stroke-dasharray="4 3" marker-end="url(#ks-arrow-muted)"/>
-            </svg>
+            <!-- Stage 3: Desktop Native Receivers -->
+            <div class="arch-stage-col">
+              <div class="arch-col-label" data-i18n="arch.col_output">03 · NATIVE OUTPUT</div>
+              <div class="arch-crate-stack">
+                <button type="button" class="arch-node arch-node-btn accent-lime" data-node="windows">
+                  <span class="arch-node-tag">WINDOWS · C++17</span>
+                  <span class="arch-node-title">WMF → DirectShow</span>
+                  <span class="arch-node-meta">HKCU Filter (MIT) · WASAPI Virtual Mic</span>
+                </button>
+                <button type="button" class="arch-node arch-node-btn accent-lime" data-node="linux">
+                  <span class="arch-node-tag">LINUX · NATIVE</span>
+                  <span class="arch-node-title">libavcodec (VA-API / CPU)</span>
+                  <span class="arch-node-meta">v4l2loopback · PipeWire / PulseAudio</span>
+                </button>
+              </div>
+            </div>
           </div>
 
+          <!-- Control Plane Rail -->
+          <div class="arch-control-stem" aria-hidden="true"></div>
+          <button type="button" class="arch-node arch-control-rail" data-node="ffi">
+            <span class="arch-node-tag" data-i18n="arch.control_tag">CONTROL PLANE (NO RAW MEDIA IN DART)</span>
+            <span class="arch-control-title">koestream-ffi (flutter_rust_bridge v2) ↔ Flutter UI · RPC Control, 4 Hz Telemetry &amp; Throttled Preview</span>
+          </button>
+
+          <!-- Selected Node Detail -->
           <div class="arch-detail">
             <div>
               <h3 id="arch-detail-title">koestream-transport (WebRTC · RTSP 1.0/2.0 · SRT)</h3>
@@ -161,65 +146,88 @@
       </div>
     </section>
 
-    <!-- Interactive Benchmarks Dashboard -->
+    <!-- Plain-Language Protocol Guide & Metrics Glossary -->
+    <section id="protocols" class="section">
+      <div class="container">
+        <div class="section-header">
+          <div>
+            <p class="section-eyebrow" data-i18n="guide.eyebrow">PLAIN-LANGUAGE GUIDE</p>
+            <h2 class="section-title" data-i18n="proto.title">Which protocol should you pick?</h2>
+            <p class="section-desc" data-i18n="proto.desc">All three protocols are built into KoeStream and work in both Open and Zero-Trust PQC modes.</p>
+          </div>
+        </div>
+
+        <div class="grid-3">
+          <div class="card feature-card">
+            <span class="badge badge-teal">WebRTC</span>
+            <h3 data-i18n="proto.webrtc_t">Best default for Wi-Fi calls</h3>
+            <p data-i18n="proto.webrtc_d">Handles packet loss with NACK/RTX and works directly in browsers via WHEP. Ideal for Discord, Meet, and everyday wireless streaming.</p>
+          </div>
+          <div class="card feature-card">
+            <span class="badge badge-green">RTSP</span>
+            <h3 data-i18n="proto.rtsp_t">Lowest latency on LAN or USB</h3>
+            <p data-i18n="proto.rtsp_d">Direct RTP delivery over UDP, TCP interleaved, or USB ADB tunnel. Minimal overhead and universal support in OBS Studio, VLC, and FFmpeg.</p>
+          </div>
+          <div class="card feature-card">
+            <span class="badge badge-violet">SRT</span>
+            <h3 data-i18n="proto.srt_t">Most predictable on noisy Wi-Fi</h3>
+            <p data-i18n="proto.srt_d">Uses a small fixed buffer (40 ms TSBPD) with ARQ recovery to keep latency steady even when the Wi-Fi signal fluctuates.</p>
+          </div>
+        </div>
+
+        <div style="margin-block-start: 3rem;">
+          <p class="section-eyebrow" data-i18n="glossary.eyebrow">HOW TO READ THESE METRICS</p>
+          <div class="grid-4" style="margin-block-start: 0.75rem;">
+            <div class="mini-kpi">
+              <strong style="font-size: 15px;" data-i18n="glossary.p50_t">p50 / p99 Latency</strong>
+              <span data-i18n="glossary.p50_d" style="font-family: var(--font-sans); font-size: 13px; line-height: 1.5; display: block; margin-block-start: 0.35rem;">p50 is the typical delay for half of your frames. p99 reveals rare worst-case spikes caused by retransmissions or congestion.</span>
+            </div>
+            <div class="mini-kpi">
+              <strong style="font-size: 15px;" data-i18n="glossary.rtt_t">RTT (Round-Trip Time)</strong>
+              <span data-i18n="glossary.rtt_d" style="font-family: var(--font-sans); font-size: 13px; line-height: 1.5; display: block; margin-block-start: 0.35rem;">Time in milliseconds for a control ping to travel from PC to phone and back. Lower means snappier response.</span>
+            </div>
+            <div class="mini-kpi">
+              <strong style="font-size: 15px;" data-i18n="glossary.jitter_t">Jitter</strong>
+              <span data-i18n="glossary.jitter_d" style="font-family: var(--font-sans); font-size: 13px; line-height: 1.5; display: block; margin-block-start: 0.35rem;">How much the arrival timing varies between packets. Low jitter keeps audio and video smooth without stutters.</span>
+            </div>
+            <div class="mini-kpi">
+              <strong style="font-size: 15px;" data-i18n="glossary.fps_t">FPS &amp; Bitrate</strong>
+              <span data-i18n="glossary.fps_d" style="font-family: var(--font-sans); font-size: 13px; line-height: 1.5; display: block; margin-block-start: 0.35rem;">Real frames per second delivered and average data rate (Mbps) measured live from Camera2 → MediaCodec → PC.</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Primary Real-Device Benchmarks Dashboard -->
     <section id="benchmarks" class="section">
       <div class="container">
         <div class="section-header">
           <div>
-            <p class="section-eyebrow">KOESTREAM-BENCH</p>
-            <h2 class="section-title" data-i18n="bench.title">End-to-End Transport Matrix (Loopback)</h2>
-            <p class="section-desc" data-i18n="bench.desc">Real sender/receiver pairs from koestream-transport over 127.0.0.1 with deterministic packet-loss and sub-millisecond delay/jitter scheduling.</p>
+            <p class="section-eyebrow" data-i18n="real.eyebrow">ANDROID → WINDOWS · REAL WI-FI LAN</p>
+            <h2 class="section-title" data-i18n="real.title">Real-Device Benchmark Results</h2>
+            <p class="section-desc" data-i18n="real.desc">Verified live telemetry captured directly from an Android phone to PC (2 s warm-up + 10 s measurement per scenario, zero simulated values).</p>
           </div>
         </div>
 
         <div class="card">
-          <div class="bench-toolbar">
-            <div class="bench-control-group">
-              <span class="control-label" data-i18n="bench.loss">Packet Loss</span>
-              <div class="segmented" role="group" aria-label="Packet loss profile">
-                <button type="button" class="seg-btn" data-loss="0" aria-pressed="true">0%</button>
-                <button type="button" class="seg-btn" data-loss="2" aria-pressed="false">2%</button>
-                <button type="button" class="seg-btn" data-loss="5" aria-pressed="false">5%</button>
-              </div>
-            </div>
-            <div class="bench-control-group">
-              <span class="control-label" data-i18n="bench.mode">Security Mode</span>
-              <div class="segmented" role="group" aria-label="Security mode filter">
-                <button type="button" class="seg-btn" data-mode="ZeroTrustPqc" aria-pressed="true">ZeroTrustPqc</button>
-                <button type="button" class="seg-btn" data-mode="Open" aria-pressed="false">Open</button>
-              </div>
-            </div>
+          <div class="chart-legend" aria-hidden="true">
+            <span class="legend-item"><span class="legend-swatch swatch-p50"></span><span data-i18n="legend.p50">RTT p50 (typical)</span></span>
+            <span class="legend-item"><span class="legend-swatch swatch-p99"></span><span data-i18n="legend.p99">RTT p99 (spike)</span></span>
+            <span class="legend-item"><span class="legend-swatch swatch-jitter"></span><span data-i18n="legend.jitter">Jitter (mean)</span></span>
           </div>
 
-          <div id="bench-bars" class="bar-list"></div>
-
-          <div tabindex="0" role="region" aria-labelledby="e2e-caption" class="table-wrapper">
-            <table class="bench-table">
-              <caption id="e2e-caption">Loopback E2E results — p50 (acid lime bar) vs. p99 (iris violet bar)</caption>
-              <thead>
-                <tr>
-                  <th>Protocol</th>
-                  <th>Delivery</th>
-                  <th>p50 (ms)</th>
-                  <th>p95 (ms)</th>
-                  <th>p99 (ms)</th>
-                  <th>Jitter (ms)</th>
-                  <th>Throughput (Mbps)</th>
-                </tr>
-              </thead>
-              <tbody id="bench-e2e-body"></tbody>
-            </table>
-          </div>
+          <div id="real-device-bench"></div>
 
           <p id="bench-meta" class="meta-note mono">Loading latest.json…</p>
         </div>
 
-        <!-- Microbenchmarks -->
+        <!-- Compact Core Engine Speed Strip + Collapsible Full Table -->
         <div style="margin-block-start: 3.5rem;">
-          <div class="section-header" style="margin-block-end: 1.5rem;">
+          <div class="section-header" style="margin-block-end: 1.25rem;">
             <div>
-              <h2 class="section-title" style="font-size: clamp(1.4rem, 2.5vw, 2rem);" data-i18n="bench.micro_title">Microbenchmark Highlights</h2>
-              <p class="section-desc" data-i18n="bench.micro_desc">Measured directly by koestream-bench in release mode.</p>
+              <p class="section-eyebrow" data-i18n="bench.micro_eyebrow">RUST CORE · KOESTREAM-BENCH</p>
+              <h2 class="section-title" style="font-size: clamp(1.35rem, 2.4vw, 1.9rem);" data-i18n="bench.micro_title">Core Engine Highlights</h2>
             </div>
           </div>
 
@@ -246,28 +254,31 @@
             </div>
           </div>
 
-          <div tabindex="0" role="region" aria-labelledby="micro-caption" class="table-wrapper">
-            <table class="bench-table">
-              <caption id="micro-caption">Full microbenchmark suite (crypto &amp; media)</caption>
-              <thead>
-                <tr>
-                  <th>Benchmark</th>
-                  <th>Category</th>
-                  <th>Mean (µs)</th>
-                  <th>Ops/s</th>
-                  <th>Throughput (MB/s)</th>
-                  <th>Note</th>
-                </tr>
-              </thead>
-              <tbody id="bench-micro-body"></tbody>
-            </table>
-          </div>
+          <details class="micro-details">
+            <summary data-i18n="bench.micro_toggle">View full microbenchmark suite (13 measurements)</summary>
+            <div tabindex="0" role="region" aria-labelledby="micro-caption" class="table-wrapper" style="margin-block-start: 1rem;">
+              <table class="bench-table">
+                <caption id="micro-caption">Full microbenchmark suite (crypto &amp; media, release mode)</caption>
+                <thead>
+                  <tr>
+                    <th>Benchmark</th>
+                    <th>Category</th>
+                    <th>Mean (µs)</th>
+                    <th>Ops/s</th>
+                    <th>Throughput (MB/s)</th>
+                    <th>Note</th>
+                  </tr>
+                </thead>
+                <tbody id="bench-micro-body"></tbody>
+              </table>
+            </div>
+          </details>
         </div>
 
-        <!-- Methodology & Reproducibility -->
+        <!-- Reproducibility -->
         <div class="card" style="margin-block-start: 2rem;">
-          <h3 style="margin: 0 0 0.65rem; font-size: 16px; font-weight: 510; color: #fff;" data-i18n="bench.repro_title">Methodology &amp; Reproducibility</h3>
-          <p id="bench-methodology" class="meta-note" style="margin-block-start: 0; margin-block-end: 1rem;">All E2E scenarios run real sender and receiver instances from koestream-transport over 127.0.0.1 loopback.</p>
+          <h3 style="margin: 0 0 0.5rem; font-size: 16px; font-weight: 510; color: #fff;" data-i18n="bench.repro_title">Reproducibility</h3>
+          <p class="meta-note" style="margin-block-start: 0; margin-block-end: 0.9rem;" data-i18n="bench.repro_desc">Run real phone-to-PC measurements directly inside KoeStream Desktop (A/V Monitor → Measure 10s), or reproduce Rust core microbenchmarks with:</p>
           <pre class="code-block">cargo run --release --manifest-path rust/Cargo.toml -p koestream-bench -- --all</pre>
         </div>
       </div>

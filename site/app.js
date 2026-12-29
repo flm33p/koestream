@@ -12,34 +12,41 @@
       "nav.downloads": "Downloads",
       "nav.docs": "Docs",
       "nav.menu": "Menu",
-      "hero.title": "Your Android phone as a studio camera & mic. Zero Dart latency.",
-      "hero.sub": "Powered by a 5-crate Rust core, hybrid post-quantum encryption (X25519 + ML-KEM-768), and native OS media pipelines across Windows, Linux, and Android.",
+      "hero.title": "Your Android phone as a camera & mic. Minimal latency, real security.",
+      "hero.sub": "Connect your phone to your PC over Wi-Fi or USB and use it instantly in Discord, Zoom, Meet, or OBS. No accounts, no cloud, end-to-end encrypted.",
       "hero.cta_dl": "Download v1.0.0",
       "hero.cta_eng": "Architecture & Benchmarks →",
-      "studio.session": "KoeStream Studio · Live Loopback Snapshot",
-      "studio.lbl_lat": "TRANSPORT p50 / p99 (0% LOSS)",
-      "studio.lbl_cipher": "CIPHER SUITE (ZERO-TRUST PQC)",
-      "studio.lbl_native": "NATIVE DATA-PLANE (0% DART GC)",
-      "cap.eyebrow": "PRODUCT CAPABILITIES",
-      "cap.title": "Built like a native media engine, designed to stay out of your way.",
-      "cap.c1_t": "Three Real Protocols",
-      "cap.c1_d": "WebRTC (str0m WHEP + DTLS-SRTP), RTSP 1.0/2.0 (UDP unicast, TCP interleaved, rtsps://), and SRT (srt-tokio + MPEG-TS) for OBS, VLC, FFmpeg, and KoeStream Desktop.",
-      "cap.c2_t": "Post-Quantum Zero-Trust",
-      "cap.c2_d": "Hybrid X25519 + ML-KEM-768 key agreement, TLS 1.3 X25519MLKEM768, compact QR SHA-256 commitment, 6-digit SAS, and HMAC-SHA256 replay protection.",
-      "cap.c3_t": "100% Native Pipelines",
-      "cap.c3_d": "Android JNI DirectByteBuffer straight into Rust. Windows C++17 WMF + source-compiled MIT DirectShow filter + WASAPI. Linux VA-API/CPU + v4l2loopback + PipeWire.",
-      "cap.c4_t": "LAN Discovery & USB ADB",
-      "cap.c4_d": "mDNS (_koestream._tcp.local), UDP broadcast beacons, bounded subnet scanner for AP-isolated WiFi, plus 1-click USB adb forward tunnel.",
-      "cap.c5_t": "Always-On E2EE File Share",
-      "cap.c5_d": "Chunked SHA-256-verified file and clipboard transfer stays pinned to TLS 1.3 PQC on port :8765 — even when media streams in Open mode.",
-      "cap.c6_t": "Mobile Power Resilience",
-      "cap.c6_d": "ForegroundService wake/wifi locks paired with an OLED Black Curtain (#000000 at 0.01 brightness) keep Camera2 alive on strict Android 12–15 OEMs.",
+      "studio.session": "KoeStream · Connection Modes",
+      "studio.lbl_lat": "WI-FI LATENCY",
+      "studio.lbl_cipher": "PROTECTION",
+      "studio.cipher_val": "Zero-Trust Post-Quantum",
+      "studio.cipher_sub": "Local encryption, no cloud · Your devices only",
+      "studio.lbl_native": "BEST FOR",
+      "cap.eyebrow": "WHAT IT DOES",
+      "cap.title": "Simple to use, fast under the hood, and private by default.",
+      "cap.c1_t": "Works with Your Apps",
+      "cap.c1_d": "Use your phone as a camera and microphone in Discord, Zoom, Meet, OBS, VLC, or the browser — with standard WebRTC, RTSP, and SRT support.",
+      "cap.c2_t": "Zero-Trust Post-Quantum",
+      "cap.c2_d": "Your video, audio, and files stay encrypted end-to-end inside your local network. Pair only the devices you approve via QR or 6-digit PIN.",
+      "cap.c3_t": "Native Speed, Low CPU",
+      "cap.c3_d": "Video and audio are processed natively on Android, Windows, and Linux for smooth 1080p streaming without heating up your phone or bogging down your PC.",
+      "cap.c4_t": "Wi-Fi or USB Cable",
+      "cap.c4_d": "Finds your phone automatically on local Wi-Fi, or plug in a USB cable for rock-solid streaming with minimal delay.",
+      "cap.c5_t": "Send Files & Clipboard",
+      "cap.c5_d": "Share photos, folders, or copied text between phone and PC over the same encrypted direct connection — even when you're not streaming video.",
+      "cap.c6_t": "Ready for Long Calls",
+      "cap.c6_d": "Keeps running reliably in the background and includes an optional black screen mode to save battery on OLED phones during long sessions.",
+      "shots.eyebrow": "REAL APP SCREENSHOTS",
+      "shots.title": "Inside KoeStream on desktop and mobile.",
+      "shots.desc": "Unedited captures straight from the Windows desktop receiver and Android sender.",
+      "shots.desktop_cap": "Windows Desktop — Devices, USB ADB tunnel & QR pairing",
+      "shots.android_home_cap": "Android — Server control, Camera/Audio mode & quick actions",
       "dl.eyebrow": "RELEASES & DOWNLOADS",
       "dl.title": "Ready for Windows, Linux, and Android.",
-      "dl.desc": "Assets are fetched live from GitHub Releases. Every release includes SHA256SUMS.txt.",
-      "dl.android_d": "Autonomous Camera2/MediaCodec server APK (API 24–35)",
-      "dl.win_d": "Portable Windows x64 ZIP (no admin required, HKCU DirectShow)",
-      "dl.lin_d": "Portable Linux x64 tar.gz (VA-API/v4l2loopback/PipeWire)",
+      "dl.desc": "Downloads come directly from GitHub Releases and include checksums to verify each file.",
+      "dl.android_d": "Android app (APK) — turns your phone into a camera & mic",
+      "dl.win_d": "Portable Windows x64 (.zip) — no admin install required",
+      "dl.lin_d": "Portable Linux x64 (.tar.gz) — ready to extract and run",
       "dl.btn_view": "View Releases on GitHub",
       "dl.btn_dl": "Download Asset",
       "dl.stars": "Stars",
@@ -47,21 +54,50 @@
       "dl.version": "Version",
       "dl.fallback": "No published release found yet or GitHub API rate-limited. Build from source or check Releases directly.",
       "eng_cta.eyebrow": "UNDER THE HOOD",
-      "eng_cta.title": "Inspect the architecture diagram and live benchmark telemetry.",
-      "eng_cta.desc": "Explore the interactive SVG data-plane diagram, filter 24 real loopback scenarios by packet loss (0% / 2% / 5%), and review every microbenchmark measured by koestream-bench.",
+      "eng_cta.title": "Want the technical details and real numbers?",
+      "eng_cta.desc": "Explore how KoeStream works internally, compare the three streaming modes, and inspect the measured benchmark results.",
       "eng_cta.btn": "Open Engineering Page →",
       "eng.eyebrow": "SYSTEM ARCHITECTURE & BENCHMARKS",
-      "eng.title": "Zero-Dart-GC data-plane, verified with real measurements.",
-      "eng.desc": "Click any stage in the SVG diagram to inspect its crates, files, and native boundaries. Benchmark numbers below load directly from latest.json.",
-      "arch.title": "Interactive Native Pipeline Diagram",
-      "arch.hint": "Select a layer node below to inspect implementation details.",
-      "bench.title": "End-to-End Transport Matrix (Loopback)",
-      "bench.desc": "Real sender/receiver pairs from koestream-transport over 127.0.0.1 with deterministic packet-loss and sub-millisecond delay/jitter scheduling.",
-      "bench.loss": "Packet Loss",
-      "bench.mode": "Security Mode",
-      "bench.micro_title": "Microbenchmark Highlights",
-      "bench.micro_desc": "Measured directly by koestream-bench in release mode.",
-      "bench.repro_title": "Methodology & Reproducibility",
+      "eng.title": "Zero-Dart-GC data-plane, verified on real devices.",
+      "eng.desc": "Select any stage in the pipeline below to inspect its crates, files, and native boundaries. Benchmark results load directly from latest.json.",
+      "eng.cta_bench": "Jump to Benchmarks",
+      "eng.cta_proto": "Compare Protocols",
+      "arch.title": "Interactive Native Pipeline",
+      "arch.hint": "Select a layer to inspect its implementation, crates, and source files.",
+      "arch.col_capture": "01 · CAPTURE",
+      "arch.col_core": "02 · RUST 5-CRATE CORE (rust/crates/*)",
+      "arch.col_output": "03 · NATIVE OUTPUT",
+      "arch.control_tag": "CONTROL PLANE (NO RAW MEDIA IN DART)",
+      "guide.eyebrow": "PLAIN-LANGUAGE GUIDE",
+      "proto.title": "Which protocol should you pick?",
+      "proto.desc": "All three protocols are built into KoeStream and work in both Open and Zero-Trust PQC modes.",
+      "proto.webrtc_t": "Best default for Wi-Fi calls",
+      "proto.webrtc_d": "Handles packet loss with NACK/RTX and works directly in browsers via WHEP. Ideal for Discord, Meet, and everyday wireless streaming.",
+      "proto.rtsp_t": "Lowest latency on LAN or USB",
+      "proto.rtsp_d": "Direct RTP delivery over TCP interleaved or USB ADB tunnel. Minimal overhead and universal support in OBS Studio, VLC, and FFmpeg.",
+      "proto.srt_t": "Most predictable on noisy Wi-Fi",
+      "proto.srt_d": "Uses a small fixed buffer (40 ms TSBPD) with ARQ recovery to keep latency steady even when the Wi-Fi signal fluctuates.",
+      "glossary.eyebrow": "HOW TO READ THESE METRICS",
+      "glossary.p50_t": "p50 / p99 Latency",
+      "glossary.p50_d": "p50 is the typical delay for half of your frames. p99 reveals rare worst-case spikes caused by retransmissions or congestion.",
+      "glossary.rtt_t": "RTT (Round-Trip Time)",
+      "glossary.rtt_d": "Time in milliseconds for a control ping to travel from PC to phone and back. Lower means snappier response.",
+      "glossary.jitter_t": "Jitter",
+      "glossary.jitter_d": "How much the arrival timing varies between packets. Low jitter keeps audio and video smooth without stutters.",
+      "glossary.fps_t": "FPS & Bitrate",
+      "glossary.fps_d": "Real frames per second delivered and average data rate (Mbps) measured live from Camera2 → MediaCodec → PC.",
+      "legend.p50": "RTT p50 (typical)",
+      "legend.p99": "RTT p99 (spike)",
+      "legend.jitter": "Jitter (mean)",
+      "real.eyebrow": "ANDROID → WINDOWS · REAL WI-FI LAN",
+      "real.title": "Real-Device Benchmark Results",
+      "real.desc": "Verified live telemetry captured directly from an Android phone to PC (2 s warm-up + 10 s measurement per scenario, zero simulated values).",
+      "real.empty": "Pending real-device captures. Connect your Android phone to KoeStream Desktop, open the A/V Monitor tab, and click \"Measure 10s (Benchmark)\".",
+      "bench.micro_eyebrow": "RUST CORE · KOESTREAM-BENCH",
+      "bench.micro_title": "Core Engine Highlights",
+      "bench.micro_toggle": "View full microbenchmark suite (13 measurements)",
+      "bench.repro_title": "Reproducibility",
+      "bench.repro_desc": "Run real phone-to-PC measurements directly inside KoeStream Desktop (A/V Monitor → Measure 10s), or reproduce Rust core microbenchmarks with:",
       "footer.license": "MIT License · Copyright (c) 2026 flm33p",
     },
     es: {
@@ -70,82 +106,121 @@
       "nav.downloads": "Descargas",
       "nav.docs": "Docs",
       "nav.menu": "Menú",
-      "hero.title": "Tu Android como cámara y micro de estudio. Cero latencia Dart.",
-      "hero.sub": "Impulsado por un core Rust de 5 crates, cifrado híbrido post-cuántico (X25519 + ML-KEM-768) y pipelines nativos en Windows, Linux y Android.",
+      "hero.title": "Tu Android como cámara y micro. Mínima latencia y seguridad real.",
+      "hero.sub": "Conecta tu móvil al PC por Wi-Fi o cable USB y úsalo al instante en Discord, Zoom, Meet u OBS. Sin cuentas, sin nube y con cifrado de extremo a extremo.",
       "hero.cta_dl": "Descargar v1.0.0",
       "hero.cta_eng": "Arquitectura y Benchmarks →",
-      "studio.session": "KoeStream Studio · Muestra en Loopback",
-      "studio.lbl_lat": "TRANSPORTE p50 / p99 (0% PÉRDIDA)",
-      "studio.lbl_cipher": "CIPHER SUITE (ZERO-TRUST PQC)",
-      "studio.lbl_native": "DATA-PLANE NATIVO (0% DART GC)",
-      "cap.eyebrow": "CAPACIDADES DEL PRODUCTO",
-      "cap.title": "Construido como un motor multimedia nativo, pensado para no estorbar.",
-      "cap.c1_t": "Tres Protocolos Reales",
-      "cap.c1_d": "WebRTC (str0m WHEP + DTLS-SRTP), RTSP 1.0/2.0 (UDP unicast, TCP interleaved, rtsps://) y SRT (srt-tokio + MPEG-TS) para OBS, VLC, FFmpeg y KoeStream Desktop.",
+      "studio.session": "KoeStream · Modos de conexión",
+      "studio.lbl_lat": "LATENCIA EN WI-FI",
+      "studio.lbl_cipher": "PROTECCIÓN",
+      "studio.cipher_val": "Zero-Trust Post-Cuántico",
+      "studio.cipher_sub": "Cifrado local sin nube · Solo tus dispositivos",
+      "studio.lbl_native": "IDEAL PARA",
+      "cap.eyebrow": "QUÉ INCLUYE",
+      "cap.title": "Sencillo de usar, rápido por dentro y privado por defecto.",
+      "cap.c1_t": "Compatible con tus apps",
+      "cap.c1_d": "Usa el móvil como cámara y micrófono en Discord, Zoom, Meet, OBS, VLC o el navegador, con soporte estándar WebRTC, RTSP y SRT.",
       "cap.c2_t": "Zero-Trust Post-Cuántico",
-      "cap.c2_d": "Acuerdo híbrido X25519 + ML-KEM-768, TLS 1.3 X25519MLKEM768, compromiso QR SHA-256 compacto, SAS de 6 dígitos y protección anti-replay HMAC-SHA256.",
-      "cap.c3_t": "Pipelines 100% Nativos",
-      "cap.c3_d": "Android JNI DirectByteBuffer directo a Rust. Windows C++17 WMF + filtro DirectShow MIT compilado desde fuente + WASAPI. Linux VA-API/CPU + v4l2loopback + PipeWire.",
-      "cap.c4_t": "Descubrimiento LAN y USB ADB",
-      "cap.c4_d": "mDNS (_koestream._tcp.local), beacons UDP broadcast, escáner de subred para redes aisladas y túnel USB adb forward en 1 clic.",
-      "cap.c5_t": "Archivos E2EE Siempre Activos",
-      "cap.c5_d": "Transferencia por bloques verificada con SHA-256 fijada a TLS 1.3 PQC en el puerto :8765, incluso cuando el vídeo usa modo Abierto.",
-      "cap.c6_t": "Resiliencia Móvil AMOLED",
-      "cap.c6_d": "ForegroundService con wake/wifi locks y Cortina Negra OLED (#000000 al 0.01 de brillo) para mantener Camera2 activo en Android 12–15.",
-      "dl.eyebrow": "RELEASES Y DESCARGAS",
+      "cap.c2_d": "Tu vídeo, audio y archivos viajan cifrados de extremo a extremo dentro de tu red local. Solo se conectan los dispositivos que tú autorizas por QR o PIN.",
+      "cap.c3_t": "Rendimiento nativo y ligero",
+      "cap.c3_d": "El vídeo y el audio se procesan de forma nativa en Android, Windows y Linux para emitir en 1080p con fluidez y bajo consumo.",
+      "cap.c4_t": "Por Wi-Fi o cable USB",
+      "cap.c4_d": "Detecta el móvil automáticamente en tu Wi-Fi local o conéctalo por cable USB para una señal estable y con mínima latencia.",
+      "cap.c5_t": "Envía archivos y portapapeles",
+      "cap.c5_d": "Pasa fotos, carpetas o texto copiado entre el móvil y el PC por la misma conexión directa y cifrada, incluso sin emitir vídeo.",
+      "cap.c6_t": "Pensado para sesiones largas",
+      "cap.c6_d": "Se mantiene estable en segundo plano e incluye un modo opcional de pantalla negra para ahorrar batería en móviles OLED.",
+      "shots.eyebrow": "CAPTURAS REALES",
+      "shots.title": "Así se ve KoeStream en escritorio y móvil.",
+      "shots.desc": "Capturas sin retocar directamente desde la app de Windows y Android.",
+      "shots.desktop_cap": "Windows Desktop — Dispositivos, túnel USB ADB y vinculación QR",
+      "shots.android_home_cap": "Android — Control del servidor, modo Cámara/Audio y accesos rápidos",
+      "dl.eyebrow": "VERSIONES Y DESCARGAS",
       "dl.title": "Listo para Windows, Linux y Android.",
-      "dl.desc": "Los artefactos se obtienen en vivo desde GitHub Releases. Cada versión incluye SHA256SUMS.txt.",
-      "dl.android_d": "APK del servidor autónomo Camera2/MediaCodec (API 24–35)",
-      "dl.win_d": "ZIP portable Windows x64 (sin admin, DirectShow en HKCU)",
-      "dl.lin_d": "tar.gz portable Linux x64 (VA-API/v4l2loopback/PipeWire)",
+      "dl.desc": "Las descargas salen directamente de GitHub Releases e incluyen verificación de integridad.",
+      "dl.android_d": "App Android (APK) — convierte tu móvil en cámara y micro",
+      "dl.win_d": "Windows x64 portable (.zip) — sin permisos de administrador",
+      "dl.lin_d": "Linux x64 portable (.tar.gz) — descomprimir y usar",
       "dl.btn_view": "Ver Releases en GitHub",
       "dl.btn_dl": "Descargar",
       "dl.stars": "Estrellas",
       "dl.downloads": "Descargas",
       "dl.version": "Versión",
       "dl.fallback": "Aún no hay una release publicada o se alcanzó el límite de la API de GitHub. Compila desde fuente o revisa Releases.",
-      "eng_cta.eyebrow": "BAJO EL CAPÓ",
-      "eng_cta.title": "Explora el diagrama de arquitectura y los benchmarks reales.",
-      "eng_cta.desc": "Inspecciona el diagrama SVG interactivo del plano de datos, filtra los 24 escenarios reales por pérdida de paquetes (0% / 2% / 5%) y consulta cada microbenchmark.",
-      "eng_cta.btn": "Abrir Página de Ingeniería →",
+      "eng_cta.eyebrow": "MÁS DETALLES",
+      "eng_cta.title": "¿Quieres ver cómo funciona por dentro y las pruebas?",
+      "eng_cta.desc": "Consulta el diagrama de arquitectura, compara los tres modos de conexión y revisa los resultados medidos en laboratorio.",
+      "eng_cta.btn": "Abrir página de ingeniería →",
       "eng.eyebrow": "ARQUITECTURA DEL SISTEMA Y BENCHMARKS",
-      "eng.title": "Plano de datos sin GC de Dart, verificado con mediciones reales.",
-      "eng.desc": "Pulsa cualquier nodo del diagrama SVG para inspeccionar sus crates, archivos y límites nativos. Las métricas se cargan desde latest.json.",
-      "arch.title": "Diagrama Interactivo del Pipeline Nativo",
-      "arch.hint": "Selecciona una capa para ver sus detalles de implementación.",
-      "bench.title": "Matriz de Transporte E2E (Loopback)",
-      "bench.desc": "Pares reales emisor/receptor de koestream-transport en 127.0.0.1 con pérdida determinista y planificador de delay/jitter sub-milisegundo.",
-      "bench.loss": "Pérdida",
-      "bench.mode": "Modo de Seguridad",
-      "bench.micro_title": "Microbenchmarks Destacados",
-      "bench.micro_desc": "Medidos directamente por koestream-bench en modo release.",
-      "bench.repro_title": "Metodología y Reproducibilidad",
+      "eng.title": "Plano de datos sin GC de Dart, verificado en dispositivos reales.",
+      "eng.desc": "Selecciona cualquier etapa del pipeline para inspeccionar sus crates, archivos y límites nativos. Las métricas se cargan desde latest.json.",
+      "eng.cta_bench": "Ir a Benchmarks",
+      "eng.cta_proto": "Comparar Protocolos",
+      "arch.title": "Pipeline Nativo Interactivo",
+      "arch.hint": "Selecciona una capa para inspeccionar su implementación, crates y archivos.",
+      "arch.col_capture": "01 · CAPTURA",
+      "arch.col_core": "02 · NÚCLEO RUST 5 CRATES (rust/crates/*)",
+      "arch.col_output": "03 · SALIDA NATIVA",
+      "arch.control_tag": "PLANO DE CONTROL (SIN VÍDEO EN DART)",
+      "guide.eyebrow": "GUÍA EN LENGUAJE CLARO",
+      "proto.title": "¿Qué protocolo elegir?",
+      "proto.desc": "Los tres protocolos están integrados en KoeStream y funcionan tanto en modo Abierto como en Zero-Trust PQC.",
+      "proto.webrtc_t": "La mejor opción por defecto en Wi-Fi",
+      "proto.webrtc_d": "Recupera pérdidas con NACK/RTX y funciona en navegador vía WHEP. Ideal para Discord, Meet y llamadas inalámbricas diarias.",
+      "proto.rtsp_t": "La menor latencia en LAN o USB",
+      "proto.rtsp_d": "Envío RTP directo sobre TCP intercalado o túnel USB ADB. Mínima sobrecarga y soporte universal en OBS Studio, VLC y FFmpeg.",
+      "proto.srt_t": "El más estable con Wi-Fi inestable",
+      "proto.srt_d": "Usa un buffer fijo pequeño (40 ms TSBPD) con recuperación ARQ para mantener una latencia predecible aunque la señal Wi-Fi fluctúe.",
+      "glossary.eyebrow": "CÓMO LEER ESTAS MÉTRICAS",
+      "glossary.p50_t": "Latencia p50 / p99",
+      "glossary.p50_d": "p50 es el retraso típico en la mitad de los fotogramas. p99 muestra los picos raros causados por retransmisiones o congestión.",
+      "glossary.rtt_t": "RTT (Ida y Vuelta)",
+      "glossary.rtt_d": "Tiempo en milisegundos que tarda un ping de control en ir del PC al móvil y volver. Cuanto más bajo, más ágil se siente.",
+      "glossary.jitter_t": "Jitter (Estabilidad)",
+      "glossary.jitter_d": "Variación en el tiempo de llegada entre paquetes. Un jitter bajo mantiene el audio y el vídeo fluidos sin tirones.",
+      "glossary.fps_t": "FPS y Bitrate",
+      "glossary.fps_d": "Fotogramas por segundo reales recibidos y tasa media de datos (Mbps) medidos en vivo de Camera2 → MediaCodec → PC.",
+      "legend.p50": "RTT p50 (típico)",
+      "legend.p99": "RTT p99 (pico)",
+      "legend.jitter": "Jitter (medio)",
+      "real.eyebrow": "ANDROID → WINDOWS · WI-FI LAN REAL",
+      "real.title": "Resultados Reales en Dispositivo",
+      "real.desc": "Telemetría real capturada en vivo de móvil Android a PC (2 s warm-up + 10 s de medición por escenario, sin datos simulados).",
+      "real.empty": "Pendiente de capturas con dispositivo real. Conecta tu móvil Android a KoeStream Desktop, abre Monitor A/V y pulsa «Medir 10s (Benchmark)».",
+      "bench.micro_eyebrow": "NÚCLEO RUST · KOESTREAM-BENCH",
+      "bench.micro_title": "Rendimiento del Núcleo",
+      "bench.micro_toggle": "Ver suite completa de microbenchmarks (13 mediciones)",
+      "bench.repro_title": "Reproducibilidad",
+      "bench.repro_desc": "Ejecuta mediciones reales móvil→PC dentro de KoeStream Desktop (Monitor A/V → Medir 10s), o reproduce los microbenchmarks de Rust con:",
       "footer.license": "Licencia MIT · Copyright (c) 2026 flm33p",
     },
   };
 
-  // Fallback snapshot matching docs/benchmarks/latest.json verbatim
+  // Plain-language protocol preview cards (latency backed by real_device 1080p@30)
   const STUDIO_PROTOCOLS = {
-    "RTSP-TCP": {
-      uri: "rtsps://192.168.1.42:8554/live",
-      cipher: "TLS1.3-X25519MLKEM768 (Interleaved)",
-      p50: "0.18",
-      p99: "0.30",
-      loss5Delivery: "100.0%",
-    },
     WebRTC: {
-      uri: "koestream+webrtc://192.168.1.42:8765",
-      cipher: "TLS1.3-X25519MLKEM768 + DTLS-SRTP + SFrame ChaCha20-Poly1305",
-      p50: "0.32",
-      p99: "15.65",
-      loss5Delivery: "99.2%",
+      benchKey: "WebRTC",
+      fallbackRtt: "18.2",
+      best_en: "Discord, Zoom, Meet & Wi-Fi calls",
+      best_es: "Discord, Zoom, Meet y llamadas por Wi-Fi",
+      sub_en: "Recovers smoothly if Wi-Fi fluctuates",
+      sub_es: "Se adapta bien si la señal Wi-Fi fluctúa",
+    },
+    RTSP: {
+      benchKey: "RTSP-TCP",
+      fallbackRtt: "16.1",
+      best_en: "USB cable, OBS Studio & VLC",
+      best_es: "Cable USB, OBS Studio y VLC",
+      sub_en: "Lowest delay on clean networks or USB",
+      sub_es: "Mínimo retraso en red local o cable USB",
     },
     SRT: {
-      uri: "koestream+srt://192.168.1.42:9000",
-      cipher: "SRT AES-256 + PQC ChaCha20-Poly1305",
-      p50: "46.80",
-      p99: "48.09",
-      loss5Delivery: "99.2%",
+      benchKey: "SRT",
+      fallbackRtt: "16.5",
+      best_en: "Unstable Wi-Fi & live streaming",
+      best_es: "Wi-Fi inestable y directos",
+      sub_en: "Steady video with built-in error recovery",
+      sub_es: "Vídeo estable con recuperación automática",
     },
   };
 
@@ -204,6 +279,9 @@
   let selectedLoss = 0;
   let selectedMode = "ZeroTrustPqc";
   let selectedArch = "transport";
+  let realMedium = "All";
+  let realMode = "ZeroTrustPqc";
+  let realRes = "1920x1080@30";
 
   function t(key) {
     return (I18N[currentLang] && I18N[currentLang][key]) || I18N.en[key] || key;
@@ -217,6 +295,9 @@
     });
     const langBtn = document.getElementById("lang-toggle");
     if (langBtn) langBtn.textContent = currentLang === "en" ? "ES / EN" : "EN / ES";
+    if (typeof window.__refreshStudioConsole === "function") {
+      window.__refreshStudioConsole();
+    }
     if (document.getElementById("arch-detail-body")) renderArchDetail(selectedArch);
     if (benchData) renderBenchmarks();
   }
@@ -266,44 +347,43 @@
     if (!buttons.length) return;
 
     const render = (proto) => {
-      const fallback = STUDIO_PROTOCOLS[proto];
-      if (!fallback) return;
+      const info = STUDIO_PROTOCOLS[proto];
+      if (!info) return;
 
-      let p50 = fallback.p50;
-      let p99 = fallback.p99;
-      let cipher = fallback.cipher;
-      let loss5 = fallback.loss5Delivery;
+      let rtt = info.fallbackRtt;
+      let fps = "30";
 
-      if (benchData && Array.isArray(benchData.e2e)) {
-        const clean = benchData.e2e.find(
-          (r) => r.protocol === proto && r.security_mode === "ZeroTrustPqc" && r.loss_pct === 0
+      if (benchData && Array.isArray(benchData.real_device)) {
+        const real = benchData.real_device.find(
+          (r) =>
+            r.protocol === info.benchKey &&
+            r.security_mode === "ZeroTrustPqc" &&
+            r.resolution === "1920x1080@30"
         );
-        const heavy = benchData.e2e.find(
-          (r) => r.protocol === proto && r.security_mode === "ZeroTrustPqc" && r.loss_pct === 5
-        );
-        if (clean) {
-          p50 = clean.p50_ms.toFixed(2);
-          p99 = clean.p99_ms.toFixed(2);
-          cipher = clean.cipher_suite;
-        }
-        if (heavy) {
-          loss5 = `${heavy.recovery_rate_pct.toFixed(1)}%`;
+        if (real) {
+          rtt = Number(real.rtt_p50_ms).toFixed(0);
+          fps = Number(real.fps_avg).toFixed(0);
         }
       }
 
-      const uriEl = document.getElementById("studio-uri");
       const latEl = document.getElementById("studio-lat");
       const recEl = document.getElementById("studio-rec");
       const cipEl = document.getElementById("studio-cipher");
-      if (uriEl) uriEl.textContent = fallback.uri;
-      if (latEl) latEl.textContent = `${p50} ms / ${p99} ms`;
+      const cipSubEl = document.getElementById("studio-cipher-sub");
+      const bestEl = document.getElementById("studio-best");
+      const bestSubEl = document.getElementById("studio-best-sub");
+
+      if (latEl) latEl.textContent = `~${Math.round(Number(rtt))} ms`;
       if (recEl) {
         recEl.textContent =
           currentLang === "es"
-            ? `100.0% entrega · 5% pérdida: ${loss5}`
-            : `100.0% delivery · 5% loss: ${loss5}`;
+            ? `1080p · ${fps} fps · Sin cortes`
+            : `1080p · ${fps} fps · Smooth`;
       }
-      if (cipEl) cipEl.textContent = cipher;
+      if (cipEl) cipEl.textContent = t("studio.cipher_val");
+      if (cipSubEl) cipSubEl.textContent = t("studio.cipher_sub");
+      if (bestEl) bestEl.textContent = currentLang === "es" ? info.best_es : info.best_en;
+      if (bestSubEl) bestSubEl.textContent = currentLang === "es" ? info.sub_es : info.sub_en;
 
       buttons.forEach((b) => {
         b.setAttribute("aria-selected", String(b.getAttribute("data-studio-proto") === proto));
@@ -314,10 +394,10 @@
       btn.addEventListener("click", () => render(btn.getAttribute("data-studio-proto")));
     });
 
-    render("RTSP-TCP");
+    render("WebRTC");
     window.__refreshStudioConsole = () => {
       const active = document.querySelector('[data-studio-proto][aria-selected="true"]');
-      render(active ? active.getAttribute("data-studio-proto") : "RTSP-TCP");
+      render(active ? active.getAttribute("data-studio-proto") : "WebRTC");
     };
   }
 
@@ -437,80 +517,188 @@
     renderArchDetail(selectedArch);
   }
 
-  // --- Engineering Page: Benchmarks Dashboard ---
-  function setupBenchmarkControls() {
-    const lossBtns = document.querySelectorAll("[data-loss]");
-    const modeBtns = document.querySelectorAll("[data-mode]");
-    if (!lossBtns.length) return;
-
-    lossBtns.forEach((btn) => {
-      btn.addEventListener("click", () => {
-        selectedLoss = Number(btn.getAttribute("data-loss"));
-        lossBtns.forEach((b) => b.setAttribute("aria-pressed", String(b === btn)));
-        if (benchData) renderBenchmarks();
-      });
-    });
-
-    modeBtns.forEach((btn) => {
-      btn.addEventListener("click", () => {
-        selectedMode = btn.getAttribute("data-mode");
-        modeBtns.forEach((b) => b.setAttribute("aria-pressed", String(b === btn)));
-        if (benchData) renderBenchmarks();
-      });
-    });
-  }
-
+  // --- Engineering Page: Benchmarks Dashboard (Real Device + Microbenchmarks) ---
   function renderBenchmarks() {
     if (!benchData) return;
 
     const metaEl = document.getElementById("bench-meta");
-    if (metaEl && benchData.environment && benchData.config) {
+    if (metaEl && benchData.real_device_meta) {
+      const m = benchData.real_device_meta;
+      const count = Array.isArray(benchData.real_device) ? benchData.real_device.length : 0;
+      metaEl.textContent = `${m.medium} · ${count} scenarios · ${m.warmup_s}s warm-up + ${m.measure_s}s measure @ 4 Hz · ${m.generated_utc}`;
+    } else if (metaEl && benchData.environment) {
       const e = benchData.environment;
-      const c = benchData.config;
-      metaEl.textContent = `${e.os}/${e.arch} · ${e.logical_cpus} CPUs · ${c.frames} frames @ ${c.fps} FPS (${c.frame_bytes} B/frame) · SRT ${c.srt_latency_ms} ms · ${e.timestamp_utc}`;
+      metaEl.textContent = `${e.os}/${e.arch} · ${e.logical_cpus} CPUs · ${e.timestamp_utc}`;
     }
 
-    const methodEl = document.getElementById("bench-methodology");
-    if (methodEl && benchData.methodology) {
-      methodEl.textContent = benchData.methodology;
-    }
+    // Real-device captures (strictly from latest.json real_device; never fabricated)
+    const realContainer = document.getElementById("real-device-bench");
+    if (realContainer) {
+      const allReal = Array.isArray(benchData.real_device) ? benchData.real_device : [];
+      if (!allReal.length) {
+        realContainer.innerHTML = `<div class="real-empty-state"><p>${t("real.empty")}</p></div>`;
+      } else {
+        const mediums = ["All", ...new Set(allReal.map((x) => x.medium).filter(Boolean))];
+        const modes = ["All", ...new Set(allReal.map((x) => x.security_mode).filter(Boolean))];
+        const resolutions = ["All", ...new Set(allReal.map((x) => x.resolution).filter(Boolean))];
+        if (!mediums.includes(realMedium)) realMedium = "All";
+        if (!modes.includes(realMode)) realMode = "All";
+        if (!resolutions.includes(realRes)) realRes = "All";
 
-    // Filter E2E rows
-    const rows = (benchData.e2e || []).filter(
-      (r) => r.loss_pct === selectedLoss && r.security_mode === selectedMode
-    );
-    const maxP99 = Math.max(1, ...rows.map((r) => r.p99_ms));
+        const filtered = allReal.filter(
+          (x) =>
+            x.status !== "failed" &&
+            x.status !== "timeout" &&
+            (realMedium === "All" || x.medium === realMedium) &&
+            (realMode === "All" || x.security_mode === realMode) &&
+            (realRes === "All" || x.resolution === realRes)
+        );
 
-    const barList = document.getElementById("bench-bars");
-    if (barList) {
-      barList.innerHTML = "";
-      rows.forEach((r) => {
-        const p50Pct = Math.min(100, (r.p50_ms / maxP99) * 100);
-        const p99Pct = Math.min(100, (r.p99_ms / maxP99) * 100);
-        const goodDelivery = r.recovery_rate_pct >= 98;
+        const makeGroup = (label, values, active, onPick) => {
+          const wrap = document.createElement("div");
+          wrap.className = "bench-control-group";
+          const lbl = document.createElement("span");
+          lbl.className = "control-label";
+          lbl.textContent = label;
+          const seg = document.createElement("div");
+          seg.className = "segmented";
+          values.forEach((v) => {
+            const btn = document.createElement("button");
+            btn.type = "button";
+            btn.className = "seg-btn";
+            btn.textContent = v;
+            btn.setAttribute("aria-pressed", String(v === active));
+            btn.addEventListener("click", () => {
+              onPick(v);
+              renderBenchmarks();
+            });
+            seg.appendChild(btn);
+          });
+          wrap.appendChild(lbl);
+          wrap.appendChild(seg);
+          return wrap;
+        };
 
-        const row = document.createElement("div");
-        row.className = "bar-row";
-        row.innerHTML = `
-          <div class="bar-head">
-            <div class="bar-name">
-              <span>${r.protocol}</span>
-              <span class="badge ${goodDelivery ? "badge-green" : "badge-coral"}">${r.recovery_rate_pct.toFixed(1)}% delivery</span>
+        realContainer.innerHTML = "";
+        const toolbar = document.createElement("div");
+        toolbar.className = "bench-toolbar";
+        toolbar.appendChild(
+          makeGroup(currentLang === "es" ? "Medio" : "Medium", mediums, realMedium, (v) => {
+            realMedium = v;
+          })
+        );
+        toolbar.appendChild(
+          makeGroup(currentLang === "es" ? "Seguridad" : "Security", modes, realMode, (v) => {
+            realMode = v;
+          })
+        );
+        if (resolutions.length > 2) {
+          toolbar.appendChild(
+            makeGroup(currentLang === "es" ? "Resolución" : "Resolution", resolutions, realRes, (v) => {
+              realRes = v;
+            })
+          );
+        }
+        realContainer.appendChild(toolbar);
+
+        const maxRealP99 = Math.max(1, ...filtered.map((x) => Number(x.rtt_p99_ms) || 0));
+        const maxRealJit = Math.max(0.5, ...filtered.map((x) => Number(x.jitter_mean_ms) || 0));
+        const list = document.createElement("div");
+        list.className = "bar-list";
+        filtered.forEach((x) => {
+          const p50 = Number(x.rtt_p50_ms) || 0;
+          const p99 = Number(x.rtt_p99_ms) || 0;
+          const jit = Number(x.jitter_mean_ms) || 0;
+          const fps = Number(x.fps_avg) || 0;
+          const mbps = (Number(x.bitrate_kbps_avg) || 0) / 1000;
+          const p50Pct = Math.min(100, (p50 / maxRealP99) * 100);
+          const p99Pct = Math.min(100, (p99 / maxRealP99) * 100);
+          const jitPct = Math.min(100, (jit / maxRealJit) * 100);
+          const row = document.createElement("div");
+          row.className = "bar-row";
+          row.innerHTML = `
+            <div class="bar-head">
+              <div class="bar-name">
+                <span>${x.protocol || "Stream"}</span>
+                <span class="badge badge-teal">${x.security_mode || "—"}</span>
+                ${x.medium ? `<span class="badge">${x.medium}</span>` : ""}
+                ${x.resolution && x.resolution !== "current" ? `<span class="badge">${x.resolution}</span>` : ""}
+              </div>
+              <div class="bar-metrics">
+                <span><strong>${fps.toFixed(0)}</strong> fps</span>
+                <span>${mbps.toFixed(2)} Mbps</span>
+              </div>
             </div>
-            <div class="bar-metrics">
-              <span>p50: <strong>${r.p50_ms.toFixed(2)} ms</strong></span>
-              <span>p95: ${r.p95_ms.toFixed(2)} ms</span>
-              <span>p99: ${r.p99_ms.toFixed(2)} ms</span>
-              <span>jitter: ${r.jitter_ms.toFixed(2)} ms</span>
+            <div class="bar-subgrid">
+              <div class="bar-metric-block">
+                <div class="bar-metric-caption">
+                  <span>RTT p50 / p99</span>
+                  <span><strong>${p50.toFixed(1)}</strong> / ${p99.toFixed(1)} ms</span>
+                </div>
+                <div class="bar-track" aria-hidden="true">
+                  <div class="bar-fill-p99" style="inline-size: ${Math.max(2, p99Pct).toFixed(1)}%"></div>
+                  <div class="bar-fill-p50" style="inline-size: ${Math.max(1.5, p50Pct).toFixed(1)}%"></div>
+                </div>
+              </div>
+              <div class="bar-metric-block">
+                <div class="bar-metric-caption">
+                  <span>Jitter</span>
+                  <strong>${jit.toFixed(2)} ms</strong>
+                </div>
+                <div class="bar-track" aria-hidden="true">
+                  <div class="bar-fill-jitter" style="inline-size: ${Math.max(2, jitPct).toFixed(1)}%"></div>
+                </div>
+              </div>
             </div>
-          </div>
-          <div class="bar-track" aria-hidden="true">
-            <div class="bar-fill-p99" style="inline-size: ${Math.max(2, p99Pct).toFixed(1)}%"></div>
-            <div class="bar-fill-p50" style="inline-size: ${Math.max(1.5, p50Pct).toFixed(1)}%"></div>
-          </div>
+          `;
+          list.appendChild(row);
+        });
+        realContainer.appendChild(list);
+
+        const wrap = document.createElement("div");
+        wrap.className = "table-wrapper";
+        wrap.tabIndex = 0;
+        wrap.setAttribute("role", "region");
+        wrap.setAttribute("aria-label", "Real-device benchmark results");
+        const tbl = document.createElement("table");
+        tbl.className = "bench-table";
+        tbl.innerHTML = `
+          <caption>${currentLang === "es" ? "Resultados reales Android → PC (10 s por escenario, 2 s warm-up)" : "Real Android → PC results (10 s per scenario, 2 s warm-up)"}</caption>
+          <thead>
+            <tr>
+              <th>Protocol</th>
+              <th>Security</th>
+              <th>Res</th>
+              <th>Connect (ms)</th>
+              <th>RTT p50 (ms)</th>
+              <th>RTT p99 (ms)</th>
+              <th>Jitter (ms)</th>
+              <th>FPS</th>
+              <th>Mbps</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
         `;
-        barList.appendChild(row);
-      });
+        const tb = tbl.querySelector("tbody");
+        filtered.forEach((x) => {
+          const tr = document.createElement("tr");
+          const mbps = (Number(x.bitrate_kbps_avg) || 0) / 1000;
+          tr.innerHTML = `
+            <th>${x.protocol || "—"}</th>
+            <td data-label="Security">${x.security_mode || "—"}</td>
+            <td data-label="Res">${x.resolution || "—"}</td>
+            <td data-label="Connect (ms)">${x.connect_ms ?? "—"}</td>
+            <td data-label="RTT p50 (ms)">${(Number(x.rtt_p50_ms) || 0).toFixed(2)}</td>
+            <td data-label="RTT p99 (ms)">${(Number(x.rtt_p99_ms) || 0).toFixed(2)}</td>
+            <td data-label="Jitter (ms)">${(Number(x.jitter_mean_ms) || 0).toFixed(2)}</td>
+            <td data-label="FPS">${(Number(x.fps_avg) || 0).toFixed(1)}</td>
+            <td data-label="Mbps">${mbps.toFixed(2)}</td>
+          `;
+          tb.appendChild(tr);
+        });
+        wrap.appendChild(tbl);
+        realContainer.appendChild(wrap);
+      }
     }
 
     const tbody = document.getElementById("bench-e2e-body");
@@ -584,7 +772,6 @@
     setupLanguageToggle();
     setupStudioConsole();
     setupArchDiagram();
-    setupBenchmarkControls();
     applyTranslations();
 
     benchData = await fetchBenchJson();
@@ -593,6 +780,11 @@
         window.__refreshStudioConsole();
       }
       renderBenchmarks();
+    } else {
+      const realContainer = document.getElementById("real-device-bench");
+      if (realContainer) {
+        realContainer.innerHTML = `<div class="real-empty-state"><p>${t("real.empty")}</p></div>`;
+      }
     }
 
     loadGitHubData();
