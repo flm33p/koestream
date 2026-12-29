@@ -1,0 +1,6 @@
+# Copy to android/key.properties (gitignored) and fill in your signing values.
+# Never commit android/key.properties or any .jks/.keystore file to Git.
+storeFile=/absolute/path/to/koestream-release.jks
+storePassword=CHANGE_ME
+keyAlias=koestream
+keyPassword=CHANGE_ME

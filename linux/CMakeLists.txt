@@ -121,10 +121,17 @@ install(CODE "
 install(DIRECTORY "${PROJECT_BUILD_DIR}/${FLUTTER_ASSET_DIR_NAME}"
   DESTINATION "${INSTALL_BUNDLE_DATA_DIR}" COMPONENT Runtime)
 
-# Bundle libkoestream_ffi.so when built by Cargo
+# Bundle libkoestream_ffi.so (Release/Profile require release .so; Debug may fall back to debug .so)
 set(KOESTREAM_FFI_SO_RELEASE "${CMAKE_CURRENT_SOURCE_DIR}/../rust/target/release/libkoestream_ffi.so")
 set(KOESTREAM_FFI_SO_DEBUG "${CMAKE_CURRENT_SOURCE_DIR}/../rust/target/debug/libkoestream_ffi.so")
-if(EXISTS "${KOESTREAM_FFI_SO_RELEASE}")
+if(NOT CMAKE_BUILD_TYPE MATCHES "Debug")
+  if(NOT EXISTS "${KOESTREAM_FFI_SO_RELEASE}")
+    message(FATAL_ERROR "Missing rust/target/release/libkoestream_ffi.so — run cargo build --release --manifest-path rust/Cargo.toml -p koestream-ffi first.")
+  endif()
+  install(FILES "${KOESTREAM_FFI_SO_RELEASE}"
+    DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"
+    COMPONENT Runtime)
+elseif(EXISTS "${KOESTREAM_FFI_SO_RELEASE}")
   install(FILES "${KOESTREAM_FFI_SO_RELEASE}"
     DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"
     COMPONENT Runtime)

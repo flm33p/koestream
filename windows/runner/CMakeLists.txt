@@ -48,24 +48,18 @@ add_custom_command(TARGET ${BINARY_NAME} POST_BUILD
   COMMENT "Copying koestream_vcam_filter.dll next to ${BINARY_NAME}"
 )
 
-# Bundle koestream_ffi.dll when built by Cargo
+# Bundle koestream_ffi.dll (Release/Profile require release DLL; Debug may fall back to debug DLL)
 set(KOESTREAM_FFI_DLL_RELEASE "${CMAKE_SOURCE_DIR}/../rust/target/release/koestream_ffi.dll")
 set(KOESTREAM_FFI_DLL_DEBUG "${CMAKE_SOURCE_DIR}/../rust/target/debug/koestream_ffi.dll")
-if(EXISTS "${KOESTREAM_FFI_DLL_RELEASE}")
-  add_custom_command(TARGET ${BINARY_NAME} POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different
-      "${KOESTREAM_FFI_DLL_RELEASE}"
-      "$<TARGET_FILE_DIR:${BINARY_NAME}>"
-    COMMENT "Copying release koestream_ffi.dll next to ${BINARY_NAME}"
-  )
-elseif(EXISTS "${KOESTREAM_FFI_DLL_DEBUG}")
-  add_custom_command(TARGET ${BINARY_NAME} POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different
-      "${KOESTREAM_FFI_DLL_DEBUG}"
-      "$<TARGET_FILE_DIR:${BINARY_NAME}>"
-    COMMENT "Copying debug koestream_ffi.dll next to ${BINARY_NAME}"
-  )
-endif()
+add_custom_command(TARGET ${BINARY_NAME} POST_BUILD
+  COMMAND ${CMAKE_COMMAND}
+    "-DCONFIG=$<CONFIG>"
+    "-DRELEASE_DLL=${KOESTREAM_FFI_DLL_RELEASE}"
+    "-DDEBUG_DLL=${KOESTREAM_FFI_DLL_DEBUG}"
+    "-DDST_DIR=$<TARGET_FILE_DIR:${BINARY_NAME}>"
+    -P "${CMAKE_CURRENT_SOURCE_DIR}/copy_ffi_dll.cmake"
+  COMMENT "Bundling koestream_ffi.dll next to ${BINARY_NAME}"
+)
 
 # Run the Flutter tool portions of the build. This must not be removed.
 add_dependencies(${BINARY_NAME} flutter_assemble)

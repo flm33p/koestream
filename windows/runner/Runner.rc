@@ -89,13 +89,13 @@ BEGIN
     BEGIN
         BLOCK "040904e4"
         BEGIN
-            VALUE "CompanyName", "com.koestream" "\0"
-            VALUE "FileDescription", "koestream" "\0"
+            VALUE "CompanyName", "flm33p" "\0"
+            VALUE "FileDescription", "KoeStream — Studio Camera & Mic Streaming" "\0"
             VALUE "FileVersion", VERSION_AS_STRING "\0"
-            VALUE "InternalName", "koestream" "\0"
-            VALUE "LegalCopyright", "Copyright (C) 2026 com.koestream. All rights reserved." "\0"
+            VALUE "InternalName", "KoeStream" "\0"
+            VALUE "LegalCopyright", "Copyright (C) 2026 flm33p. MIT License." "\0"
             VALUE "OriginalFilename", "koestream.exe" "\0"
-            VALUE "ProductName", "koestream" "\0"
+            VALUE "ProductName", "KoeStream" "\0"
             VALUE "ProductVersion", VERSION_AS_STRING "\0"
         END
     END

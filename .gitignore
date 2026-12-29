@@ -17,6 +17,9 @@ android/GeneratedPluginRegistrant.java
 android/app/debug/
 android/app/profile/
 android/app/release/
+android/key.properties
+*.jks
+*.keystore
 *.apk
 *.aab
 *.dex

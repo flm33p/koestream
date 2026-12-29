@@ -311,6 +311,89 @@ def run_verification_suite(flutter_bin: str) -> None:
     run_streaming([flutter_bin, "test"], "flutter test")
 
 
+def resolve_adb_bundle_files(platform: str) -> list[tuple[Path, str]]:
+    """Returns (local_path, archive_rel_path) for Android Platform-Tools (`tools/adb/*`).
+
+    Reuses a local Android SDK install when present, or downloads Google's official
+    Apache-2.0 Platform-Tools ZIP into `dist_release/.cache/` (never committed to Git).
+    """
+    if platform == "windows":
+        names = ["adb.exe", "AdbWinApi.dll", "AdbWinUsbApi.dll"]
+        optional = ["NOTICE.txt"]
+        sdk_candidates = [
+            Path(os.environ.get("ANDROID_HOME", "")) / "platform-tools"
+            if os.environ.get("ANDROID_HOME")
+            else None,
+            Path(os.environ.get("ANDROID_SDK_ROOT", "")) / "platform-tools"
+            if os.environ.get("ANDROID_SDK_ROOT")
+            else None,
+            Path(os.environ.get("LOCALAPPDATA", "")) / "Android" / "Sdk" / "platform-tools"
+            if os.environ.get("LOCALAPPDATA")
+            else None,
+            Path.home() / "AppData" / "Local" / "Android" / "Sdk" / "platform-tools",
+            Path(r"C:\Android\Sdk\platform-tools"),
+        ]
+        url = "https://dl.google.com/android/repository/platform-tools-latest-windows.zip"
+    elif platform == "linux":
+        names = ["adb"]
+        optional = ["NOTICE.txt"]
+        sdk_candidates = [
+            Path(os.environ.get("ANDROID_HOME", "")) / "platform-tools"
+            if os.environ.get("ANDROID_HOME")
+            else None,
+            Path(os.environ.get("ANDROID_SDK_ROOT", "")) / "platform-tools"
+            if os.environ.get("ANDROID_SDK_ROOT")
+            else None,
+            Path.home() / "Android" / "Sdk" / "platform-tools",
+        ]
+        url = "https://dl.google.com/android/repository/platform-tools-latest-linux.zip"
+    else:
+        return []
+
+    def _collect_from_dir(base: Path) -> list[tuple[Path, str]] | None:
+        if not all((base / n).is_file() for n in names):
+            return None
+        out = [(base / n, f"tools/adb/{n}") for n in names]
+        for opt in optional:
+            if (base / opt).is_file():
+                out.append((base / opt, f"tools/adb/{opt}"))
+        return out
+
+    for cand in sdk_candidates:
+        if cand is not None:
+            found = _collect_from_dir(cand)
+            if found:
+                print(f"[+] Bundling ADB Platform-Tools from local SDK: {cand}")
+                return found
+
+    cache_dir = DIST_DIR / ".cache" / f"platform-tools-{platform}"
+    cached_base = cache_dir / "platform-tools"
+    found = _collect_from_dir(cached_base)
+    if found:
+        print(f"[+] Bundling cached ADB Platform-Tools from: {cached_base}")
+        return found
+
+    try:
+        cache_dir.mkdir(parents=True, exist_ok=True)
+        zip_path = cache_dir / f"platform-tools-{platform}.zip"
+        print(f"[*] Downloading official Android Platform-Tools ({platform})...")
+        urllib.request.urlretrieve(url, zip_path)
+        with zipfile.ZipFile(zip_path, "r") as zf:
+            for member in zf.namelist():
+                base_name = Path(member).name
+                if base_name in names or base_name in optional:
+                    zf.extract(member, cache_dir)
+        zip_path.unlink(missing_ok=True)
+        found = _collect_from_dir(cached_base)
+        if found:
+            print(f"[+] Bundled official ADB Platform-Tools ({len(found)} files)")
+            return found
+    except Exception as exc:
+        print(f"[!] Could not fetch ADB Platform-Tools ({exc}); continuing without bundled adb.")
+
+    return []
+
+
 def package_windows_release(release_dir: Path, output_zip: Path) -> Path:
     output_zip.parent.mkdir(parents=True, exist_ok=True)
     if output_zip.exists():
@@ -325,15 +408,125 @@ def package_windows_release(release_dir: Path, output_zip: Path) -> Path:
                 zf.write(file, (Path("koestream") / rel_path).as_posix())
                 file_count += 1
 
+        # Include DirectShow Virtual Camera filter DLL if built.
+        vcam_dll = ROOT / "native" / "virtual_cam" / "filter" / "build" / "Release" / "koestream_vcam_filter.dll"
+        if vcam_dll.is_file() and not (release_dir / "koestream_vcam_filter.dll").is_file():
+            zf.write(vcam_dll, "koestream/koestream_vcam_filter.dll")
+            file_count += 1
+
+        # Bundle official Apache-2.0 Android Platform-Tools (`tools/adb/*`).
+        for local_path, rel_arc in resolve_adb_bundle_files("windows"):
+            zf.write(local_path, (Path("koestream") / rel_arc).as_posix())
+            file_count += 1
+
     size_mb = output_zip.stat().st_size / (1024 * 1024)
     print(f"[+] Portable ZIP ready: {output_zip} ({size_mb:.2f} MB, {file_count} files)")
     return output_zip
+
+
+def build_rust_ffi(target: str) -> Path:
+    """Compiles `koestream-ffi` in release mode for the requested platform."""
+    cargo_bin = shutil.which("cargo")
+    if not cargo_bin:
+        raise RuntimeError("cargo was not found in PATH; install Rust toolchain to build koestream-ffi.")
+
+    manifest = str(ROOT / "rust" / "Cargo.toml")
+    if target == "windows":
+        run_streaming(
+            [cargo_bin, "build", "--release", "--manifest-path", manifest, "-p", "koestream-ffi"],
+            "cargo build koestream-ffi (windows)",
+        )
+        out = ROOT / "rust" / "target" / "release" / "koestream_ffi.dll"
+        if not out.is_file():
+            raise RuntimeError(f"Expected Rust DLL not found: {out}")
+        return out
+
+    if target == "linux":
+        run_streaming(
+            [cargo_bin, "build", "--release", "--manifest-path", manifest, "-p", "koestream-ffi"],
+            "cargo build koestream-ffi (linux)",
+        )
+        out = ROOT / "rust" / "target" / "release" / "libkoestream_ffi.so"
+        if not out.is_file():
+            raise RuntimeError(f"Expected Rust .so not found: {out}")
+        return out
+
+    if target == "android":
+        ndk_check = run_cmd([cargo_bin, "ndk", "--version"], check=False)
+        if ndk_check.returncode != 0:
+            raise RuntimeError(
+                "cargo-ndk is required to build Android arm64-v8a libkoestream_ffi.so. "
+                "Install it with: cargo install cargo-ndk"
+            )
+        jni_out = ROOT / "android" / "app" / "src" / "main" / "jniLibs"
+        run_streaming(
+            [
+                cargo_bin,
+                "ndk",
+                "-t",
+                "arm64-v8a",
+                "-o",
+                str(jni_out),
+                "build",
+                "--manifest-path",
+                manifest,
+                "-p",
+                "koestream-ffi",
+                "--release",
+            ],
+            "cargo ndk koestream-ffi (android arm64-v8a)",
+        )
+        out = jni_out / "arm64-v8a" / "libkoestream_ffi.so"
+        if not out.is_file():
+            raise RuntimeError(f"Expected Android Rust .so not found: {out}")
+        return out
+
+    raise ValueError(f"Unsupported Rust FFI target: {target}")
+
+
+def verify_android_release_signing() -> None:
+    key_props = ROOT / "android" / "key.properties"
+    file_ready = False
+    if key_props.is_file():
+        parsed: dict[str, str] = {}
+        for raw_line in key_props.read_text(encoding="utf-8", errors="replace").splitlines():
+            line = raw_line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            k, v = line.split("=", 1)
+            parsed[k.strip()] = v.strip()
+        required = ("storeFile", "storePassword", "keyAlias", "keyPassword")
+        file_ready = all(
+            parsed.get(k, "") and parsed.get(k, "") != "CHANGE_ME" for k in required
+        )
+        if file_ready and not Path(parsed["storeFile"]).expanduser().is_file():
+            raise RuntimeError(
+                f"Android keystore file listed in android/key.properties does not exist: {parsed['storeFile']}"
+            )
+    env_ready = all(
+        os.environ.get(name, "").strip()
+        for name in (
+            "KOESTREAM_KEYSTORE_PATH",
+            "KOESTREAM_KEYSTORE_PASSWORD",
+            "KOESTREAM_KEY_ALIAS",
+            "KOESTREAM_KEY_PASSWORD",
+        )
+    )
+    if not file_ready and not env_ready:
+        raise RuntimeError(
+            "Android release signing is not configured.\n"
+            "Fill storeFile, storePassword, keyAlias, and keyPassword in android/key.properties "
+            "(see android/key.properties.example),\n"
+            "or set KOESTREAM_KEYSTORE_PATH, KOESTREAM_KEYSTORE_PASSWORD, KOESTREAM_KEY_ALIAS, "
+            "and KOESTREAM_KEY_PASSWORD."
+        )
 
 
 def build_windows_release(flutter_bin: str, version: str) -> Path:
     print("\n" + "=" * 68)
     print(f" Building KoeStream Windows Release (x64) [v{version}]")
     print("=" * 68)
+    build_rust_ffi("windows")
     run_streaming([flutter_bin, "build", "windows", "--release"], "flutter build windows")
 
     candidates = [
@@ -351,6 +544,8 @@ def build_android_release(flutter_bin: str, version: str) -> Path:
     print("\n" + "=" * 68)
     print(f" Building KoeStream Android APK Release [v{version}]")
     print("=" * 68)
+    verify_android_release_signing()
+    build_rust_ffi("android")
     run_streaming([flutter_bin, "build", "apk", "--release"], "flutter build apk")
 
     raw_apk = ROOT / "build" / "app" / "outputs" / "flutter-apk" / "app-release.apk"
@@ -394,6 +589,19 @@ def package_linux_release(bundle_dir: Path, output_tar: Path) -> Path:
             elif file.is_dir():
                 tf.addfile(tarinfo)
 
+        # Bundle official Apache-2.0 Android Platform-Tools (`tools/adb/*`).
+        for local_path, rel_arc in resolve_adb_bundle_files("linux"):
+            arcname = (Path("koestream") / rel_arc).as_posix()
+            tarinfo = tf.gettarinfo(str(local_path), arcname=arcname)
+            tarinfo.mode = 0o755 if local_path.name == "adb" else 0o644
+            tarinfo.uname = ""
+            tarinfo.gname = ""
+            tarinfo.uid = 0
+            tarinfo.gid = 0
+            with open(local_path, "rb") as f:
+                tf.addfile(tarinfo, f)
+            file_count += 1
+
     size_mb = output_tar.stat().st_size / (1024 * 1024)
     print(f"[+] Portable tar.gz ready: {output_tar} ({size_mb:.2f} MB, {file_count} files)")
     return output_tar
@@ -421,8 +629,14 @@ def try_build_linux_via_wsl(version: str) -> Path | None:
         )
         wsl_root = wslpath_res.stdout.strip()
         run_streaming(
-            ["wsl", "-e", "bash", "-lc", f"cd '{wsl_root}' && flutter build linux --release"],
-            "WSL flutter build linux",
+            [
+                "wsl",
+                "-e",
+                "bash",
+                "-lc",
+                f"cd '{wsl_root}' && cargo build --release --manifest-path rust/Cargo.toml -p koestream-ffi && flutter build linux --release",
+            ],
+            "WSL cargo + flutter build linux",
         )
         for candidate in (
             ROOT / "build" / "linux" / "x64" / "release" / "bundle",
@@ -454,6 +668,7 @@ def build_linux_release(flutter_bin: str, version: str, strict: bool = True) -> 
             raise SystemExit(1)
         return None
 
+    build_rust_ffi("linux")
     run_streaming([flutter_bin, "build", "linux", "--release"], "flutter build linux")
     candidates = [
         ROOT / "build" / "linux" / "x64" / "release" / "bundle",
