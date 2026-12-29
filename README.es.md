@@ -7,13 +7,13 @@
 🇪🇸 **Español** | 🇬🇧 [Read in English](README.md)
 
 [![CI](https://github.com/flm33p/koestream/actions/workflows/ci.yml/badge.svg)](https://github.com/flm33p/koestream/actions/workflows/ci.yml)
-[![Pages](https://github.com/flm33p/koestream/actions/workflows/pages.yml/badge.svg)](https://flm33p.github.io/koestream/)
+[![Pages](https://github.com/flm33p/koestream/actions/workflows/pages.yml/badge.svg)](https://koestream.flm33p.com/)
 ![Rust Core](https://img.shields.io/badge/Rust-5--crate%20core-d0d6e0?style=flat-square&labelColor=0f1011)
 ![Flutter](https://img.shields.io/badge/Flutter-UI%20Control%20Plane-02569B?style=flat-square&labelColor=0f1011)
 ![PQC](https://img.shields.io/badge/Security-X25519%20%2B%20ML--KEM--768-27a644?style=flat-square&labelColor=0f1011)
 [![License: MIT](https://img.shields.io/badge/licencia-MIT-e4f222?style=flat-square&labelColor=0f1011)](LICENSE)
 
-[Web pública](https://flm33p.github.io/koestream/) · [Arquitectura y Benchmarks](https://flm33p.github.io/koestream/engineering.html) · [Releases](https://github.com/flm33p/koestream/releases) · [Seguridad](docs/es/SECURITY_AND_CRYPTO.md) · [ADRs](docs/es/adr/README.md)
+[Web pública](https://koestream.flm33p.com/) · [Arquitectura y Benchmarks](https://koestream.flm33p.com/engineering.html) · [Releases](https://github.com/flm33p/koestream/releases) · [Seguridad](docs/es/SECURITY_AND_CRYPTO.md) · [ADRs](docs/es/adr/README.md)
 
 </div>
 
@@ -86,7 +86,7 @@ Los tres protocolos funcionan tanto en **modo Abierto** (compatible con OBS, VLC
 - **Handshake híbrido `X25519 + ML-KEM-768`:** `129.2 µs` (`7,741 ops/s`); handshake TLS 1.3 PQC completo: `341.3 µs`.
 - **`ChaCha20-Poly1305` 1080p (50 KB):** `72.8 µs` (`670.7 MB/s`).
 
-> La matriz completa de 24 escenarios en loopback (0% / 2% / 5% pérdida) y los gráficos reales están en la [página de ingeniería](https://flm33p.github.io/koestream/engineering.html) y en [docs/es/PROTOCOLS_AND_BENCHMARKS.md](docs/es/PROTOCOLS_AND_BENCHMARKS.md).
+> La matriz completa de 24 escenarios en loopback (0% / 2% / 5% pérdida) y los gráficos reales están en la [página de ingeniería](https://koestream.flm33p.com/engineering.html) y en [docs/es/PROTOCOLS_AND_BENCHMARKS.md](docs/es/PROTOCOLS_AND_BENCHMARKS.md).
 
 ---
 

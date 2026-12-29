@@ -7,13 +7,13 @@
 🇬🇧 **English** | 🇪🇸 [Leer en Español](README.es.md)
 
 [![CI](https://github.com/flm33p/koestream/actions/workflows/ci.yml/badge.svg)](https://github.com/flm33p/koestream/actions/workflows/ci.yml)
-[![Pages](https://github.com/flm33p/koestream/actions/workflows/pages.yml/badge.svg)](https://flm33p.github.io/koestream/)
+[![Pages](https://github.com/flm33p/koestream/actions/workflows/pages.yml/badge.svg)](https://koestream.flm33p.com/)
 ![Rust Core](https://img.shields.io/badge/Rust-5--crate%20core-d0d6e0?style=flat-square&labelColor=0f1011)
 ![Flutter](https://img.shields.io/badge/Flutter-UI%20Control%20Plane-02569B?style=flat-square&labelColor=0f1011)
 ![PQC](https://img.shields.io/badge/Security-X25519%20%2B%20ML--KEM--768-27a644?style=flat-square&labelColor=0f1011)
 [![License: MIT](https://img.shields.io/badge/license-MIT-e4f222?style=flat-square&labelColor=0f1011)](LICENSE)
 
-[Website](https://flm33p.github.io/koestream/) · [Architecture & Benchmarks](https://flm33p.github.io/koestream/engineering.html) · [Releases](https://github.com/flm33p/koestream/releases) · [Security](docs/en/SECURITY_AND_CRYPTO.md) · [ADRs](docs/en/adr/README.md)
+[Website](https://koestream.flm33p.com/) · [Architecture & Benchmarks](https://koestream.flm33p.com/engineering.html) · [Releases](https://github.com/flm33p/koestream/releases) · [Security](docs/en/SECURITY_AND_CRYPTO.md) · [ADRs](docs/en/adr/README.md)
 
 </div>
 
@@ -86,7 +86,7 @@ All three protocols work in both **Open mode** (direct compatibility with OBS, V
 - **Hybrid `X25519 + ML-KEM-768` handshake:** `129.2 µs` (`7,741 ops/s`); full TLS 1.3 PQC handshake: `341.3 µs`.
 - **`ChaCha20-Poly1305` 1080p (50 KB):** `72.8 µs` (`670.7 MB/s`).
 
-> Full 24-scenario loopback matrix (0% / 2% / 5% loss) and live real-device charts are available on the [Engineering page](https://flm33p.github.io/koestream/engineering.html) and in [docs/en/PROTOCOLS_AND_BENCHMARKS.md](docs/en/PROTOCOLS_AND_BENCHMARKS.md).
+> Full 24-scenario loopback matrix (0% / 2% / 5% loss) and live real-device charts are available on the [Engineering page](https://koestream.flm33p.com/engineering.html) and in [docs/en/PROTOCOLS_AND_BENCHMARKS.md](docs/en/PROTOCOLS_AND_BENCHMARKS.md).
 
 ---
 
