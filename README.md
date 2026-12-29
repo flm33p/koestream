@@ -105,9 +105,9 @@ All three protocols work in both **Open mode** (direct compatibility with OBS, V
 
 ### Use Prebuilt Releases
 Download the latest artifacts from [GitHub Releases](https://github.com/flm33p/koestream/releases):
-- **Android:** `koestream-v*-android.apk` (`arm64-v8a`)
-- **Windows:** `koestream-v*-windows-x64.zip` (portable, bundles ADB Platform-Tools & DirectShow filter)
-- **Linux:** `koestream-v*-linux-x64.tar.gz` (portable, uses system `libavcodec`, `v4l2loopback`, and PipeWire/PulseAudio)
+- **Android:** [`koestream-android.apk`](https://github.com/flm33p/koestream/releases/latest/download/koestream-android.apk) (`arm64-v8a`)
+- **Windows:** [`koestream-windows-x64-setup.exe`](https://github.com/flm33p/koestream/releases/latest/download/koestream-windows-x64-setup.exe) (1-click installer, registers DirectShow virtual camera without admin) or [`koestream-windows-x64.zip`](https://github.com/flm33p/koestream/releases/latest/download/koestream-windows-x64.zip) (portable)
+- **Linux:** [`koestream-linux-x64.tar.gz`](https://github.com/flm33p/koestream/releases/latest/download/koestream-linux-x64.tar.gz) (portable, uses system `libavcodec`, `v4l2loopback`, and PipeWire/PulseAudio)
 
 ### Build & Verify Locally
 ```bash

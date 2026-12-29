@@ -394,6 +394,46 @@ def resolve_adb_bundle_files(platform: str) -> list[tuple[Path, str]]:
     return []
 
 
+def find_inno_setup() -> str | None:
+    """Finds Inno Setup 6 compiler (`ISCC.exe`) for building the Windows `.exe` installer."""
+    iscc = shutil.which("iscc") or shutil.which("ISCC.exe")
+    if iscc:
+        return iscc
+    for candidate in (
+        Path(r"C:\Program Files (x86)\Inno Setup 6\ISCC.exe"),
+        Path(r"C:\Program Files\Inno Setup 6\ISCC.exe"),
+    ):
+        if candidate.is_file():
+            return str(candidate)
+    return None
+
+
+def stage_windows_release(release_dir: Path) -> Path:
+    """Populates a clean staging directory with release binaries, vcam DLL, and bundled ADB."""
+    staging = DIST_DIR / ".staging" / "windows"
+    if staging.exists():
+        shutil.rmtree(staging)
+    staging.mkdir(parents=True, exist_ok=True)
+
+    for file in release_dir.rglob("*"):
+        if file.is_file() and file.suffix.lower() != ".pdb":
+            rel_path = file.relative_to(release_dir)
+            dest = staging / rel_path
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(file, dest)
+
+    vcam_dll = ROOT / "native" / "virtual_cam" / "filter" / "build" / "Release" / "koestream_vcam_filter.dll"
+    if vcam_dll.is_file() and not (staging / "koestream_vcam_filter.dll").is_file():
+        shutil.copy2(vcam_dll, staging / "koestream_vcam_filter.dll")
+
+    for local_path, rel_arc in resolve_adb_bundle_files("windows"):
+        dest = staging / rel_arc
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(local_path, dest)
+
+    return staging
+
+
 def package_windows_release(release_dir: Path, output_zip: Path) -> Path:
     output_zip.parent.mkdir(parents=True, exist_ok=True)
     if output_zip.exists():
@@ -408,20 +448,34 @@ def package_windows_release(release_dir: Path, output_zip: Path) -> Path:
                 zf.write(file, (Path("koestream") / rel_path).as_posix())
                 file_count += 1
 
-        # Include DirectShow Virtual Camera filter DLL if built.
-        vcam_dll = ROOT / "native" / "virtual_cam" / "filter" / "build" / "Release" / "koestream_vcam_filter.dll"
-        if vcam_dll.is_file() and not (release_dir / "koestream_vcam_filter.dll").is_file():
-            zf.write(vcam_dll, "koestream/koestream_vcam_filter.dll")
-            file_count += 1
-
-        # Bundle official Apache-2.0 Android Platform-Tools (`tools/adb/*`).
-        for local_path, rel_arc in resolve_adb_bundle_files("windows"):
-            zf.write(local_path, (Path("koestream") / rel_arc).as_posix())
-            file_count += 1
-
     size_mb = output_zip.stat().st_size / (1024 * 1024)
     print(f"[+] Portable ZIP ready: {output_zip} ({size_mb:.2f} MB, {file_count} files)")
     return output_zip
+
+
+def build_windows_installer(staging_dir: Path, version: str, output_exe: Path) -> Path | None:
+    iscc = find_inno_setup()
+    iss_path = ROOT / "windows" / "installer" / "koestream.iss"
+    if not iscc or not iss_path.is_file():
+        print("[i] Inno Setup (ISCC.exe) not found; skipping Windows .exe installer build.")
+        return None
+    if output_exe.exists():
+        output_exe.unlink()
+    run_streaming(
+        [
+            iscc,
+            f"/DMyAppVersion={version}",
+            f"/DSourceDir={staging_dir}",
+            f"/DOutputDir={DIST_DIR}",
+            str(iss_path),
+        ],
+        "inno setup windows installer",
+    )
+    if not output_exe.is_file():
+        raise RuntimeError(f"Expected Windows installer not found: {output_exe}")
+    size_mb = output_exe.stat().st_size / (1024 * 1024)
+    print(f"[+] Windows installer ready: {output_exe} ({size_mb:.2f} MB)")
+    return output_exe
 
 
 def build_rust_ffi(target: str) -> Path:
@@ -521,7 +575,7 @@ def verify_android_release_signing() -> None:
         )
 
 
-def build_windows_release(flutter_bin: str, version: str) -> Path:
+def build_windows_release(flutter_bin: str, version: str) -> list[Path]:
     print("\n" + "=" * 68)
     print(f" Building KoeStream Windows Release (x64) [v{version}]")
     print("=" * 68)
@@ -536,7 +590,18 @@ def build_windows_release(flutter_bin: str, version: str) -> Path:
     if not release_dir:
         raise RuntimeError(f"'koestream.exe' not found in: {[str(c) for c in candidates]}")
 
-    return package_windows_release(release_dir, DIST_DIR / f"koestream-v{version}-windows-x64.zip")
+    staging_dir = stage_windows_release(release_dir)
+    built: list[Path] = []
+    try:
+        built.append(package_windows_release(staging_dir, DIST_DIR / "koestream-windows-x64.zip"))
+        installer = build_windows_installer(
+            staging_dir, version, DIST_DIR / "koestream-windows-x64-setup.exe"
+        )
+        if installer:
+            built.append(installer)
+    finally:
+        shutil.rmtree(staging_dir, ignore_errors=True)
+    return built
 
 
 def build_android_release(flutter_bin: str, version: str) -> Path:
@@ -552,7 +617,7 @@ def build_android_release(flutter_bin: str, version: str) -> Path:
         raise RuntimeError(f"APK not found at: {raw_apk}")
 
     DIST_DIR.mkdir(parents=True, exist_ok=True)
-    target_apk = DIST_DIR / f"koestream-v{version}-android.apk"
+    target_apk = DIST_DIR / "koestream-android.apk"
     shutil.copy2(raw_apk, target_apk)
     size_mb = target_apk.stat().st_size / (1024 * 1024)
     print(f"[+] Android APK ready: {target_apk} ({size_mb:.2f} MB)")
@@ -644,7 +709,7 @@ def try_build_linux_via_wsl(version: str) -> Path | None:
         ):
             if (candidate / "koestream").exists():
                 return package_linux_release(
-                    candidate, DIST_DIR / f"koestream-v{version}-linux-x64.tar.gz"
+                    candidate, DIST_DIR / "koestream-linux-x64.tar.gz"
                 )
     except Exception as exc:
         print(f"[i] WSL Linux build skipped: {exc}")
@@ -678,7 +743,7 @@ def build_linux_release(flutter_bin: str, version: str, strict: bool = True) -> 
     if not bundle_dir:
         raise RuntimeError(f"'koestream' binary not found in: {[str(c) for c in candidates]}")
 
-    return package_linux_release(bundle_dir, DIST_DIR / f"koestream-v{version}-linux-x64.tar.gz")
+    return package_linux_release(bundle_dir, DIST_DIR / "koestream-linux-x64.tar.gz")
 
 
 def write_sha256sums(files: list[Path]) -> Path:
@@ -969,7 +1034,7 @@ def execute_build_targets(targets: list[str], flutter_bin: str, version: str) ->
     strict_linux = targets == ["linux"]
     for target in targets:
         if target == "windows":
-            artifacts.append(build_windows_release(flutter_bin, version))
+            artifacts.extend(build_windows_release(flutter_bin, version))
         elif target == "linux":
             result = build_linux_release(flutter_bin, version, strict=strict_linux)
             if result:

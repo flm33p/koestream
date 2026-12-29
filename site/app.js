@@ -4,6 +4,13 @@
   const REPO_NAME = "koestream";
   const REPO_URL = `https://github.com/${REPO_OWNER}/${REPO_NAME}`;
   const RELEASES_PAGE = `${REPO_URL}/releases`;
+  const LATEST_DL_BASE = `${REPO_URL}/releases/latest/download`;
+  const DIRECT_DOWNLOADS = {
+    windows: `${LATEST_DL_BASE}/koestream-windows-x64-setup.exe`,
+    windowsZip: `${LATEST_DL_BASE}/koestream-windows-x64.zip`,
+    android: `${LATEST_DL_BASE}/koestream-android.apk`,
+    linux: `${LATEST_DL_BASE}/koestream-linux-x64.tar.gz`,
+  };
 
   const I18N = {
     en: {
@@ -15,6 +22,9 @@
       "hero.title": "Your Android phone as a camera & mic. Minimal latency, real security.",
       "hero.sub": "Connect your phone to your PC over Wi-Fi or USB and use it instantly in Discord, Zoom, Meet, or OBS. No accounts, no cloud, end-to-end encrypted.",
       "hero.cta_dl": "Download v1.0.0",
+      "hero.cta_win": "Download for Windows (.exe)",
+      "hero.cta_android": "Download Android APK",
+      "hero.cta_linux": "Download for Linux (.tar.gz)",
       "hero.cta_eng": "Architecture & Benchmarks →",
       "studio.session": "KoeStream · Connection Modes",
       "studio.lbl_lat": "WI-FI LATENCY",
@@ -45,10 +55,12 @@
       "dl.title": "Ready for Windows, Linux, and Android.",
       "dl.desc": "Downloads come directly from GitHub Releases and include checksums to verify each file.",
       "dl.android_d": "Android app (APK) — turns your phone into a camera & mic",
-      "dl.win_d": "Portable Windows x64 (.zip) — no admin install required",
+      "dl.win_d": "1-click installer (.exe) — no admin required; portable .zip also available",
       "dl.lin_d": "Portable Linux x64 (.tar.gz) — ready to extract and run",
       "dl.btn_view": "View Releases on GitHub",
-      "dl.btn_dl": "Download Asset",
+      "dl.btn_dl": "Download",
+      "dl.btn_dl_installer": "Download Installer (.exe)",
+      "dl.btn_portable": "Or download portable .zip",
       "dl.stars": "Stars",
       "dl.downloads": "Downloads",
       "dl.version": "Version",
@@ -109,6 +121,9 @@
       "hero.title": "Tu Android como cámara y micro. Mínima latencia y seguridad real.",
       "hero.sub": "Conecta tu móvil al PC por Wi-Fi o cable USB y úsalo al instante en Discord, Zoom, Meet u OBS. Sin cuentas, sin nube y con cifrado de extremo a extremo.",
       "hero.cta_dl": "Descargar v1.0.0",
+      "hero.cta_win": "Descargar para Windows (.exe)",
+      "hero.cta_android": "Descargar APK Android",
+      "hero.cta_linux": "Descargar para Linux (.tar.gz)",
       "hero.cta_eng": "Arquitectura y Benchmarks →",
       "studio.session": "KoeStream · Modos de conexión",
       "studio.lbl_lat": "LATENCIA EN WI-FI",
@@ -139,10 +154,12 @@
       "dl.title": "Listo para Windows, Linux y Android.",
       "dl.desc": "Las descargas salen directamente de GitHub Releases e incluyen verificación de integridad.",
       "dl.android_d": "App Android (APK) — convierte tu móvil en cámara y micro",
-      "dl.win_d": "Windows x64 portable (.zip) — sin permisos de administrador",
+      "dl.win_d": "Instalador en 1 clic (.exe) — sin admin; también disponible en .zip portable",
       "dl.lin_d": "Linux x64 portable (.tar.gz) — descomprimir y usar",
       "dl.btn_view": "Ver Releases en GitHub",
       "dl.btn_dl": "Descargar",
+      "dl.btn_dl_installer": "Descargar Instalador (.exe)",
+      "dl.btn_portable": "O descargar .zip portable",
       "dl.stars": "Estrellas",
       "dl.downloads": "Descargas",
       "dl.version": "Versión",
@@ -287,12 +304,41 @@
     return (I18N[currentLang] && I18N[currentLang][key]) || I18N.en[key] || key;
   }
 
+  function detectVisitorPlatform() {
+    const plat = (navigator.userAgentData && navigator.userAgentData.platform) || "";
+    const ua = `${plat} ${navigator.userAgent || ""}`.toLowerCase();
+    if (ua.includes("android")) return "android";
+    if (ua.includes("win")) return "windows";
+    if (ua.includes("linux") && !ua.includes("cros")) return "linux";
+    return "other";
+  }
+
+  function updateHeroDownloadCta() {
+    const heroBtn = document.getElementById("hero-cta-dl");
+    if (!heroBtn) return;
+    const os = detectVisitorPlatform();
+    if (os === "windows") {
+      heroBtn.href = DIRECT_DOWNLOADS.windows;
+      heroBtn.textContent = t("hero.cta_win");
+    } else if (os === "android") {
+      heroBtn.href = DIRECT_DOWNLOADS.android;
+      heroBtn.textContent = t("hero.cta_android");
+    } else if (os === "linux") {
+      heroBtn.href = DIRECT_DOWNLOADS.linux;
+      heroBtn.textContent = t("hero.cta_linux");
+    } else {
+      heroBtn.href = "#downloads";
+      heroBtn.textContent = t("hero.cta_dl");
+    }
+  }
+
   function applyTranslations() {
     document.documentElement.lang = currentLang;
     document.querySelectorAll("[data-i18n]").forEach((el) => {
       const key = el.getAttribute("data-i18n");
       if (key) el.textContent = t(key);
     });
+    updateHeroDownloadCta();
     const langBtn = document.getElementById("lang-toggle");
     if (langBtn) langBtn.textContent = currentLang === "en" ? "ES / EN" : "EN / ES";
     if (typeof window.__refreshStudioConsole === "function") {
@@ -455,24 +501,53 @@
 
       const assets = Array.isArray(latest.assets) ? latest.assets : [];
       const findAsset = (pred) => assets.find((a) => pred((a.name || "").toLowerCase()));
+      const androidAsset = findAsset((n) => n.endsWith(".apk"));
+      const winSetupAsset = findAsset((n) => n.includes("windows") && n.endsWith(".exe"));
+      const winZipAsset = findAsset((n) => n.includes("windows") && n.endsWith(".zip"));
+      const linuxAsset = findAsset((n) => n.includes("linux") && (n.endsWith(".tar.gz") || n.endsWith(".tgz")));
+
+      if (androidAsset && androidAsset.browser_download_url) {
+        DIRECT_DOWNLOADS.android = androidAsset.browser_download_url;
+      }
+      if (winSetupAsset && winSetupAsset.browser_download_url) {
+        DIRECT_DOWNLOADS.windows = winSetupAsset.browser_download_url;
+      } else if (winZipAsset && winZipAsset.browser_download_url) {
+        DIRECT_DOWNLOADS.windows = winZipAsset.browser_download_url;
+      }
+      if (winZipAsset && winZipAsset.browser_download_url) {
+        DIRECT_DOWNLOADS.windowsZip = winZipAsset.browser_download_url;
+      }
+      if (linuxAsset && linuxAsset.browser_download_url) {
+        DIRECT_DOWNLOADS.linux = linuxAsset.browser_download_url;
+      }
+
       const map = [
-        ["dl-android", findAsset((n) => n.endsWith(".apk"))],
-        ["dl-windows", findAsset((n) => n.includes("windows") && n.endsWith(".zip"))],
-        ["dl-linux", findAsset((n) => n.includes("linux") && (n.endsWith(".tar.gz") || n.endsWith(".tgz")))],
+        ["dl-android", androidAsset, "dl.btn_dl"],
+        ["dl-windows", winSetupAsset || winZipAsset, winSetupAsset ? "dl.btn_dl_installer" : "dl.btn_dl"],
+        ["dl-linux", linuxAsset, "dl.btn_dl"],
       ];
 
-      map.forEach(([id, asset]) => {
+      map.forEach(([id, asset, labelKey]) => {
         const link = document.getElementById(id);
         const meta = document.getElementById(`${id}-meta`);
         if (link && asset && asset.browser_download_url) {
           link.href = asset.browser_download_url;
-          link.textContent = t("dl.btn_dl");
+          link.textContent = t(labelKey);
         }
         if (meta && asset) {
           const mb = (asset.size / (1024 * 1024)).toFixed(1);
           meta.textContent = `${asset.name} · ${mb} MB · ${asset.download_count || 0}↓`;
         }
       });
+
+      const zipLink = document.getElementById("dl-windows-zip");
+      if (zipLink && winZipAsset && winZipAsset.browser_download_url) {
+        zipLink.href = winZipAsset.browser_download_url;
+        const zipMb = (winZipAsset.size / (1024 * 1024)).toFixed(1);
+        zipLink.textContent = `${t("dl.btn_portable")} (${zipMb} MB)`;
+      }
+
+      updateHeroDownloadCta();
 
       if (statusEl) {
         const dateStr = (latest.published_at || "").slice(0, 10);

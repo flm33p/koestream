@@ -63,6 +63,13 @@ jobs:
       - name: Install Flutter dependencies
         run: flutter pub get
 
+      - name: Ensure Inno Setup 6 is available
+        shell: pwsh
+        run: |
+          if (-not (Get-Command ISCC.exe -ErrorAction SilentlyContinue) -and -not (Test-Path "C:\Program Files (x86)\Inno Setup 6\ISCC.exe")) {
+            choco install innosetup -y --no-progress
+          }
+
       - name: Build & package Windows release
         run: python scripts/release.py --only-build --platform windows
 
@@ -70,7 +77,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: release-windows
-          path: dist_release/koestream-*-windows-x64.zip
+          path: |
+            dist_release/koestream-windows-x64-setup.exe
+            dist_release/koestream-windows-x64.zip
           if-no-files-found: error
 
   build-linux:
@@ -110,7 +119,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: release-linux
-          path: dist_release/koestream-*-linux-x64.tar.gz
+          path: dist_release/koestream-linux-x64.tar.gz
           if-no-files-found: error
 
   build-android:
@@ -190,7 +199,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: release-android
-          path: dist_release/koestream-*-android.apk
+          path: dist_release/koestream-android.apk
           if-no-files-found: error
 
   publish-release:

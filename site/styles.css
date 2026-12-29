@@ -1554,6 +1554,25 @@ table.bench-table tbody td {
   line-height: 1.55;
 }
 
+.dl-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  margin-block-start: auto;
+}
+
+.dl-secondary-link {
+  font-size: 12px;
+  color: var(--color-fog);
+  text-align: center;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.dl-secondary-link:hover {
+  color: var(--color-paper);
+}
+
 /* Footer */
 .site-footer {
   border-block-start: 1px solid var(--color-graphite);
