@@ -1,0 +1,17 @@
+#!/usr/bin/env sh
+# KoeStream Conventional Commits Hook
+# Enforces clean commit messages for automated bilingual CHANGELOG generation.
+
+commit_msg_file="$1"
+commit_msg=$(head -n 1 "$commit_msg_file")
+
+pattern="^(feat|fix|docs|sec|perf|refactor|test|build|ci|chore)(\([a-z0-9_-]+\))?!?: .+"
+
+if ! echo "$commit_msg" | grep -Eq "$pattern"; then
+  echo "[KoeStream Commit Hook] Invalid commit message format:"
+  echo "  \"$commit_msg\""
+  echo "Expected Conventional Commit format:"
+  echo "  feat(protocol): add SRT low-latency encryption"
+  echo "  fix(audio): prevent WASAPI speaker fallback"
+  exit 1
+fi

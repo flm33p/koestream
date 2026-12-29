@@ -1,0 +1,70 @@
+# Flutter / Dart
+.dart_tool/
+.packages
+.pub-cache/
+.pub/
+build/
+flutter_*.png
+linked_*.ds
+unlinked.ds
+unlinked_spec.ds
+
+# Android / Gradle
+android/.gradle/
+android/captures/
+android/local.properties
+android/GeneratedPluginRegistrant.java
+android/app/debug/
+android/app/profile/
+android/app/release/
+*.apk
+*.aab
+*.dex
+*.class
+
+# Desktop (Windows / Linux) native build artifacts
+windows/flutter/ephemeral/
+linux/flutter/ephemeral/
+native/virtual_cam/build/
+*.dll
+*.so
+*.lib
+*.exp
+*.obj
+*.pdb
+
+# Python / Release scripts & secrets
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.env
+.env.local
+.env.release
+dist_release/
+
+# Legacy & Binaries
+legacy/build/
+legacy/dist/
+legacy/android-helper/.gradle/
+legacy/android-helper/app/build/
+scrcpy-win64-*/
+tools/adb/
+scratch/
+!tools/vcam/UnityCaptureFilter64.dll
+
+# IDE
+.idea/
+.vscode/
+*.iml
+*.swp
+.DS_Store
+Thumbs.db
+
+# docs temp
+.betterdocs/
+docs/animations/
+docs/assets/
+docs/diagrams/
+docs/slides/
+docs/wiki/

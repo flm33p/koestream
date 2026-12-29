@@ -1,0 +1,41 @@
+name: koestream
+description: >-
+  KoeStream — Cross-platform ultra-low-latency camera and microphone streaming
+  suite for Android, Windows, and Linux with Zero-Trust E2EE pairing and
+  multi-protocol transport (WebRTC, RTSP 2.0, SRT).
+publish_to: 'none'
+version: 2.2.0+4
+
+environment:
+  sdk: '>=3.3.0 <4.0.0'
+  flutter: '>=3.24.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+
+  # Cryptography & Zero-Trust Pairing (X25519 ECDH, HKDF-SHA256, ChaCha20-Poly1305, HMAC)
+  cryptography: ^2.7.0
+
+  # QR Generator (Scanner uses native Camera2 + ZXing in NativeMediaEngine.kt)
+  qr_flutter: ^4.1.0
+
+  # Desktop Integration (System Tray, Window Management)
+  window_manager: ^0.5.2
+  tray_manager: ^0.8.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true
+  assets:
+    - lib/core/i18n/locales/en.json
+    - lib/core/i18n/locales/es.json
+    - assets/icon.png
+    - windows/runner/resources/app_icon.ico
+    - tools/vcam/UnityCaptureFilter64.dll
