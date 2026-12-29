@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <!-- KoeStream control/pairing/file transfer always uses TLS 1.3 PQC (X25519MLKEM768).
+         Cleartext is scoped to local/loopback traffic so USB ADB tunnels and Open-mode
+         WHEP/RTSP LAN streaming continue working while remote Internet endpoints stay TLS-only. -->
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">localhost</domain>
+        <domain includeSubdomains="false">127.0.0.1</domain>
+    </domain-config>
+</network-security-config>

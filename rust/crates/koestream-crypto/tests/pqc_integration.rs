@@ -428,3 +428,104 @@ fn end_to_end_crypto_service_flow() {
         .is_err());
     let _ = desktop_pub;
 }
+
+#[test]
+fn persistent_crypto_service_survives_restart() {
+    let dir = tempfile::tempdir().unwrap();
+    let key = [0x42u8; 32];
+    let peer_service = CryptoService::new("remote-phone");
+    let peer_pub = peer_service.public_keys();
+
+    let (saved_peer_id, saved_pub) = {
+        let store = EncryptedFileSecretStore::new(dir.path().to_path_buf(), key).unwrap();
+        let mut svc = CryptoService::open_persistent("", Box::new(store)).unwrap();
+        assert!(svc.peer_id().starts_with("koe-"));
+        svc.pair_and_trust_peer(PeerPairingInfo {
+            peer_id: "remote-phone".into(),
+            computer_name: "Pixel".into(),
+            remote_x25519_pub_hex: hex::encode(peer_pub.x25519_pub),
+            remote_mlkem_commit_hex: hex::encode(peer_pub.mlkem768_pub_hash),
+            pairing_code: "123456".into(),
+            host_ip: "192.168.1.50".into(),
+            signaling_port: 8765,
+        })
+        .unwrap();
+        (svc.peer_id().to_string(), svc.public_keys())
+    };
+
+    // Reopen from disk with a brand-new EncryptedFileSecretStore.
+    let store2 = EncryptedFileSecretStore::new(dir.path().to_path_buf(), key).unwrap();
+    let mut reloaded = CryptoService::open_persistent("", Box::new(store2)).unwrap();
+    assert_eq!(reloaded.peer_id(), saved_peer_id);
+    assert_eq!(reloaded.public_keys().x25519_pub, saved_pub.x25519_pub);
+    assert_eq!(
+        reloaded.public_keys().mlkem768_pub_hash,
+        saved_pub.mlkem768_pub_hash
+    );
+    assert!(reloaded.is_peer_trusted("remote-phone"));
+
+    // HMAC challenge + Hybrid PQC session work across restart.
+    let mut remote = peer_service;
+    remote
+        .pair_and_trust_peer(PeerPairingInfo {
+            peer_id: saved_peer_id.clone(),
+            computer_name: "Workstation".into(),
+            remote_x25519_pub_hex: hex::encode(saved_pub.x25519_pub),
+            remote_mlkem_commit_hex: hex::encode(saved_pub.mlkem768_pub_hash),
+            pairing_code: "123456".into(),
+            host_ip: "192.168.1.10".into(),
+            signaling_port: 8767,
+        })
+        .unwrap();
+    let challenge = reloaded.generate_challenge();
+    let sig = remote
+        .sign_challenge_for_peer(&saved_peer_id, &challenge, "connect")
+        .unwrap();
+    reloaded
+        .verify_peer_challenge("remote-phone", &challenge, "connect", &sig, true)
+        .unwrap();
+    let (init, k1) = reloaded
+        .initiate_session("remote-phone", &peer_pub.mlkem768_ek, b"restart-ctx")
+        .unwrap();
+    let k2 = remote
+        .accept_session(&saved_peer_id, &init, b"restart-ctx")
+        .unwrap();
+    assert_eq!(k1, k2);
+
+    // Revoking persists across restart.
+    assert!(reloaded.revoke_trusted_peer("remote-phone"));
+    drop(reloaded);
+
+    let store3 = EncryptedFileSecretStore::new(dir.path().to_path_buf(), key).unwrap();
+    let after_revoke = CryptoService::open_persistent("", Box::new(store3)).unwrap();
+    assert!(!after_revoke.is_peer_trusted("remote-phone"));
+}
+
+#[test]
+fn otp_is_single_use_and_not_reauthorized_after_pairing() {
+    let mut desktop = CryptoService::new("desktop-otp");
+    let phone = CryptoService::new("phone-otp");
+    let phone_pub = phone.public_keys();
+
+    let qr = desktop.create_qr_pairing_payload("PC", vec!["127.0.0.1".into()], 8767);
+    assert!(desktop.is_qr_code_authorized(&qr.otp_token));
+    assert!(desktop.consume_qr_code(&qr.otp_token));
+    assert!(!desktop.consume_qr_code(&qr.otp_token));
+    assert!(!desktop.is_qr_code_authorized(&qr.otp_token));
+
+    desktop
+        .pair_and_trust_peer(PeerPairingInfo {
+            peer_id: "phone-otp".into(),
+            computer_name: "Phone".into(),
+            remote_x25519_pub_hex: hex::encode(phone_pub.x25519_pub),
+            remote_mlkem_commit_hex: hex::encode(phone_pub.mlkem768_pub_hash),
+            pairing_code: qr.otp_token.clone(),
+            host_ip: "127.0.0.1".into(),
+            signaling_port: 8765,
+        })
+        .unwrap();
+    assert!(
+        !desktop.is_qr_code_authorized(&qr.otp_token),
+        "pairing must not re-authorize a consumed OTP"
+    );
+}

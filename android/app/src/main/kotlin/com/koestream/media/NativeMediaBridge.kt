@@ -40,4 +40,19 @@ object NativeMediaBridge {
         sampleRate: Int,
         channels: Int
     )
+
+    @JvmStatic
+    external fun nativeConfigureStorage(
+        filesDir: String,
+        wrappingKeyHex: String
+    ): Int
+
+    fun configureStorage(filesDir: String, wrappingKeyHex: String): Boolean {
+        if (!isNativeLoaded) return false
+        return try {
+            nativeConfigureStorage(filesDir, wrappingKeyHex) == 0
+        } catch (_: UnsatisfiedLinkError) {
+            false
+        }
+    }
 }

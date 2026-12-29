@@ -12,12 +12,27 @@ use crate::types::TrustedPeer;
 
 const IDENTITY_SEED_KEY: &str = "identity_master_seed_v1";
 const TRUSTED_PEERS_KEY: &str = "trusted_peers_v1";
+const PEER_ID_KEY: &str = "node_peer_id_v1";
 
 /// Abstraction over OS-native secret storage (DPAPI, Secret Service, Android Keystore).
 pub trait SecretStore: Send + Sync {
     fn store_secret(&self, key: &str, value: &[u8]) -> Result<(), CryptoError>;
     fn load_secret(&self, key: &str) -> Result<Option<Zeroizing<Vec<u8>>>, CryptoError>;
     fn delete_secret(&self, key: &str) -> Result<(), CryptoError>;
+}
+
+impl SecretStore for Box<dyn SecretStore> {
+    fn store_secret(&self, key: &str, value: &[u8]) -> Result<(), CryptoError> {
+        (**self).store_secret(key, value)
+    }
+
+    fn load_secret(&self, key: &str) -> Result<Option<Zeroizing<Vec<u8>>>, CryptoError> {
+        (**self).load_secret(key)
+    }
+
+    fn delete_secret(&self, key: &str) -> Result<(), CryptoError> {
+        (**self).delete_secret(key)
+    }
 }
 
 /// In-memory [`SecretStore`] for unit tests and ephemeral sessions.
@@ -406,6 +421,31 @@ impl<S: SecretStore> IdentityStore<S> {
 
     pub fn into_inner(self) -> S {
         self.store
+    }
+
+    /// Loads the persisted node peer ID, or persists `preferred` (or a generated ID) if absent.
+    pub fn load_or_create_peer_id(&self, preferred: &str) -> Result<String, CryptoError> {
+        if let Some(bytes) = self.store.load_secret(PEER_ID_KEY)? {
+            if let Ok(s) = std::str::from_utf8(bytes.as_slice()) {
+                let trimmed = s.trim();
+                if !trimmed.is_empty() {
+                    return Ok(trimmed.to_string());
+                }
+            }
+        }
+
+        let trimmed_pref = preferred.trim();
+        let peer_id = if !trimmed_pref.is_empty() {
+            trimmed_pref.to_string()
+        } else {
+            use rand::rngs::OsRng;
+            use rand::RngCore;
+            let mut rnd = [0u8; 4];
+            OsRng.fill_bytes(&mut rnd);
+            format!("koe-{}", hex::encode(rnd))
+        };
+        self.store.store_secret(PEER_ID_KEY, peer_id.as_bytes())?;
+        Ok(peer_id)
     }
 
     /// Loads the persisted [`NodeIdentity`], or generates and stores a new one if absent.

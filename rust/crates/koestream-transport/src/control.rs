@@ -34,6 +34,12 @@ pub const MAX_HTTP_BODY_BYTES: usize = 16 * 1024 * 1024;
 pub const DEFAULT_SESSION_TTL: Duration = Duration::from_secs(7200);
 /// Default challenge nonce TTL (30 seconds).
 pub const CHALLENGE_TTL: Duration = Duration::from_secs(30);
+/// Default I/O timeout for control server/client TLS & HTTP operations.
+pub const CONTROL_IO_TIMEOUT: Duration = Duration::from_secs(15);
+/// Rate-limit sliding window for failed `/api/pair` attempts per source IP.
+const PAIR_RATE_LIMIT_WINDOW: Duration = Duration::from_secs(60);
+/// Maximum failed `/api/pair` attempts allowed per source IP within [`PAIR_RATE_LIMIT_WINDOW`].
+const PAIR_MAX_FAILURES_PER_WINDOW: usize = 5;
 /// Maximum concurrent pending challenge nonces.
 const MAX_PENDING_CHALLENGES: usize = 512;
 
@@ -337,6 +343,7 @@ pub struct ActiveSession {
     pub token: String,
     pub peer_id: String,
     pub mode: SecurityMode,
+    pub pqc_authenticated: bool,
     pub keys: SessionKeys,
     pub expires_at: Instant,
 }
@@ -426,6 +433,25 @@ pub type WebRtcOfferHandler = Arc<
 /// Async handler invoked by `ControlServer` on `/api/file/*` and `/api/clipboard`.
 pub type FileControlHandler = Arc<
     dyn Fn(HttpRequest, ActiveSession) -> Pin<Box<dyn Future<Output = HttpResponse> + Send>>
+        + Send
+        + Sync,
+>;
+
+/// Request payload for `POST /api/benchmark/configure` (PQC-authenticated only).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BenchmarkConfigRequest {
+    pub protocol: String,       // "webrtc" | "rtsp" | "srt"
+    pub security_mode: String,  // "pqc" | "open"
+    pub rtsp_transport: String, // "tcp" | "udp"
+    pub width: u32,
+    pub height: u32,
+    pub fps: u32,
+    pub restore: bool,
+}
+
+/// Async handler invoked by `ControlServer` on `POST /api/benchmark/configure`.
+pub type BenchmarkConfigHandler = Arc<
+    dyn Fn(BenchmarkConfigRequest) -> Pin<Box<dyn Future<Output = Result<(), String>> + Send>>
         + Send
         + Sync,
 >;
@@ -547,9 +573,11 @@ struct SharedControlState {
     crypto: Arc<Mutex<CryptoService>>,
     sessions: Arc<SessionRegistry>,
     challenges: Mutex<(VecDeque<String>, HashMap<String, PendingChallenge>)>,
+    pair_failures: Mutex<HashMap<std::net::IpAddr, VecDeque<Instant>>>,
     cert: Arc<PeerCertificate>,
     webrtc_offer_handler: RwLock<Option<WebRtcOfferHandler>>,
     file_handler: RwLock<Option<FileControlHandler>>,
+    benchmark_handler: RwLock<Option<BenchmarkConfigHandler>>,
     bound_control_port: RwLock<u16>,
 }
 
@@ -576,9 +604,11 @@ impl PqcControlServer {
             crypto,
             sessions,
             challenges: Mutex::new((VecDeque::new(), HashMap::new())),
+            pair_failures: Mutex::new(HashMap::new()),
             cert,
             webrtc_offer_handler: RwLock::new(None),
             file_handler: RwLock::new(None),
+            benchmark_handler: RwLock::new(None),
             bound_control_port: RwLock::new(bound_port),
         });
         Self {
@@ -618,6 +648,10 @@ impl PqcControlServer {
 
     pub async fn set_file_handler(&self, handler: FileControlHandler) {
         *self.state.file_handler.write().await = Some(handler);
+    }
+
+    pub async fn set_benchmark_handler(&self, handler: BenchmarkConfigHandler) {
+        *self.state.benchmark_handler.write().await = Some(handler);
     }
 
     pub async fn update_config(&self, config: TransportConfig) {
@@ -701,18 +735,23 @@ async fn handle_control_conn(
     peer_addr: SocketAddr,
     state: Arc<SharedControlState>,
 ) -> Result<(), TransportError> {
-    let mut tls = acceptor
-        .accept(tcp)
+    let mut tls = tokio::time::timeout(CONTROL_IO_TIMEOUT, acceptor.accept(tcp))
         .await
+        .map_err(|_| TransportError::Timeout("TLS 1.3 PQC accept timed out".into()))?
         .map_err(|e| TransportError::Tls(format!("TLS 1.3 PQC accept failed: {e}")))?;
 
-    let Some(req) = read_http_request(&mut tls).await? else {
+    let Some(req) = tokio::time::timeout(CONTROL_IO_TIMEOUT, read_http_request(&mut tls))
+        .await
+        .map_err(|_| TransportError::Timeout("control HTTP read timed out".into()))??
+    else {
         return Ok(());
     };
 
     let resp = dispatch_control_request(req, peer_addr, &state).await;
-    write_http_response(&mut tls, &resp).await?;
-    let _ = tls.shutdown().await;
+    tokio::time::timeout(CONTROL_IO_TIMEOUT, write_http_response(&mut tls, &resp))
+        .await
+        .map_err(|_| TransportError::Timeout("control HTTP write timed out".into()))??;
+    let _ = tokio::time::timeout(Duration::from_secs(2), tls.shutdown()).await;
     Ok(())
 }
 
@@ -747,12 +786,36 @@ async fn dispatch_control_request(
             HttpResponse::json(200, "OK", &info)
         }
         ("POST", "/api/pair") => {
+            let source_ip = peer_addr.ip();
+            {
+                let mut guard = state.pair_failures.lock().await;
+                let now = Instant::now();
+                if let Some(attempts) = guard.get_mut(&source_ip) {
+                    while attempts
+                        .front()
+                        .is_some_and(|t| now.duration_since(*t) > PAIR_RATE_LIMIT_WINDOW)
+                    {
+                        attempts.pop_front();
+                    }
+                    if attempts.len() >= PAIR_MAX_FAILURES_PER_WINDOW {
+                        return HttpResponse::error(
+                            429,
+                            "Too Many Requests",
+                            "too many failed pairing attempts; retry later",
+                        );
+                    }
+                }
+            }
             let parsed: PairRequest = match serde_json::from_slice(&req.body) {
                 Ok(p) => p,
                 Err(e) => return HttpResponse::error(400, "Bad Request", &e.to_string()),
             };
             let mut crypto = state.crypto.lock().await;
-            if !crypto.is_qr_code_authorized(&parsed.otp_token) {
+            if !crypto.consume_qr_code(&parsed.otp_token) {
+                drop(crypto);
+                let mut guard = state.pair_failures.lock().await;
+                let attempts = guard.entry(source_ip).or_default();
+                attempts.push_back(Instant::now());
                 return HttpResponse::error(403, "Forbidden", "invalid or unauthorized OTP token");
             }
             let info = PeerPairingInfo {
@@ -778,6 +841,8 @@ async fn dispatch_control_request(
                 mlkem768_commit_hex: hex::encode(pubs.mlkem768_pub_hash),
                 sas,
             };
+            drop(crypto);
+            state.pair_failures.lock().await.remove(&source_ip);
             HttpResponse::json(200, "OK", &resp)
         }
         ("POST", "/api/auth/challenge") => {
@@ -846,6 +911,7 @@ async fn dispatch_control_request(
                         token: token.clone(),
                         peer_id: parsed.peer_id,
                         mode: SecurityMode::Open,
+                        pqc_authenticated: false,
                         keys,
                         expires_at: Instant::now() + DEFAULT_SESSION_TTL,
                     })
@@ -860,6 +926,49 @@ async fn dispatch_control_request(
                     srt_port: cfg.srt.port,
                     whep_port: cfg.webrtc.whep_http_port,
                     cipher_suite: "USB-Loopback (TLS1.3-X25519MLKEM768 control)".to_string(),
+                };
+                return HttpResponse::json(200, "OK", &resp);
+            }
+
+            // Open-mode LAN media shortcut (no pairing required for A/V only; file/clipboard stay PQC-only).
+            if cfg.security_mode == SecurityMode::Open
+                && parsed.hybrid_init.is_none()
+                && parsed.challenge_id.trim().is_empty()
+            {
+                let mut master = [0u8; 32];
+                OsRng.fill_bytes(&mut master);
+                let keys = match SessionKeys::derive_from_master(master) {
+                    Ok(k) => k,
+                    Err(e) => {
+                        return HttpResponse::error(500, "Internal Server Error", &e.to_string())
+                    }
+                };
+                let token = state.crypto.lock().await.issue_session_token(
+                    &parsed.peer_id,
+                    SecurityMode::Open,
+                    DEFAULT_SESSION_TTL,
+                );
+                state
+                    .sessions
+                    .insert(ActiveSession {
+                        token: token.clone(),
+                        peer_id: parsed.peer_id,
+                        mode: SecurityMode::Open,
+                        pqc_authenticated: false,
+                        keys,
+                        expires_at: Instant::now() + DEFAULT_SESSION_TTL,
+                    })
+                    .await;
+                let resp = ConnectResponse {
+                    session_token: token,
+                    protocol: cfg.effective_protocol(),
+                    security_mode: cfg.effective_media_security_mode(),
+                    media_uri: build_active_uri(&cfg),
+                    control_port: *state.bound_control_port.read().await,
+                    rtsp_port: cfg.rtsp.port,
+                    srt_port: cfg.srt.port,
+                    whep_port: cfg.webrtc.whep_http_port,
+                    cipher_suite: cipher_suite_label(&cfg).to_string(),
                 };
                 return HttpResponse::json(200, "OK", &resp);
             }
@@ -934,6 +1043,7 @@ async fn dispatch_control_request(
                     token: token.clone(),
                     peer_id: parsed.peer_id,
                     mode: cfg.security_mode,
+                    pqc_authenticated: true,
                     keys: session_keys,
                     expires_at: Instant::now() + DEFAULT_SESSION_TTL,
                 })
@@ -978,7 +1088,7 @@ async fn dispatch_control_request(
             }
         }
         ("POST", p) if p.starts_with("/api/file/") || p == "/api/clipboard" => {
-            // Always-on Zero-Trust: file & clipboard transfer ALWAYS require an authenticated session
+            // Always-on Zero-Trust: file & clipboard transfer ALWAYS require an authenticated PQC session
             // regardless of whether media streaming is in Open or ZeroTrustPqc mode.
             let Some(session) = authenticate_session_header(&req, &state.sessions).await else {
                 return HttpResponse::error(
@@ -987,6 +1097,13 @@ async fn dispatch_control_request(
                     "file/clipboard transfer always requires an authenticated Zero-Trust session",
                 );
             };
+            if !session.pqc_authenticated {
+                return HttpResponse::error(
+                    403,
+                    "Forbidden",
+                    "file/clipboard transfer requires a paired Zero-Trust PQC session",
+                );
+            }
             let handler = state.file_handler.read().await.clone();
             let Some(handler) = handler else {
                 return HttpResponse::error(
@@ -996,6 +1113,44 @@ async fn dispatch_control_request(
                 );
             };
             handler(req, session).await
+        }
+        ("POST", "/api/benchmark/configure") => {
+            let Some(session) = authenticate_session_header(&req, &state.sessions).await else {
+                return HttpResponse::error(
+                    403,
+                    "Forbidden",
+                    "benchmark configuration requires an authenticated Zero-Trust session",
+                );
+            };
+            if !session.pqc_authenticated {
+                return HttpResponse::error(
+                    403,
+                    "Forbidden",
+                    "benchmark configuration requires a paired Zero-Trust PQC session",
+                );
+            }
+            let bench_req: BenchmarkConfigRequest = match serde_json::from_slice(&req.body) {
+                Ok(r) => r,
+                Err(e) => {
+                    return HttpResponse::error(
+                        400,
+                        "Bad Request",
+                        &format!("invalid benchmark request: {e}"),
+                    );
+                }
+            };
+            let handler = state.benchmark_handler.read().await.clone();
+            let Some(handler) = handler else {
+                return HttpResponse::error(
+                    503,
+                    "Service Unavailable",
+                    "benchmark handler is not configured",
+                );
+            };
+            match handler(bench_req).await {
+                Ok(()) => HttpResponse::json(200, "OK", &serde_json::json!({ "ok": true })),
+                Err(e) => HttpResponse::error(500, "Internal Server Error", &e),
+            }
         }
         _ => HttpResponse::error(404, "Not Found", "unknown control endpoint"),
     }
@@ -1070,17 +1225,24 @@ impl ControlClient {
     ) -> Result<HttpResponse, TransportError> {
         let client_cfg = build_pqc_client_config(self.expected_cert_sha256)?;
         let connector = TlsConnector::from(client_cfg);
-        let tcp = TcpStream::connect(self.server_addr).await?;
+        let tcp = tokio::time::timeout(CONTROL_IO_TIMEOUT, TcpStream::connect(self.server_addr))
+            .await
+            .map_err(|_| TransportError::Timeout("control TCP connect timed out".into()))??;
         let server_name = ServerName::try_from("localhost")
             .map_err(|e| TransportError::Tls(format!("invalid server name: {e}")))?;
-        let mut tls = connector
-            .connect(server_name, tcp)
+        let mut tls = tokio::time::timeout(CONTROL_IO_TIMEOUT, connector.connect(server_name, tcp))
             .await
+            .map_err(|_| TransportError::Timeout("TLS 1.3 PQC connect timed out".into()))?
             .map_err(|e| TransportError::Tls(format!("TLS 1.3 PQC connect failed: {e}")))?;
 
         let host = self.server_addr.to_string();
-        let resp = send_http_over_stream(&mut tls, method, path, &host, headers, body).await?;
-        let _ = tls.shutdown().await;
+        let resp = tokio::time::timeout(
+            CONTROL_IO_TIMEOUT,
+            send_http_over_stream(&mut tls, method, path, &host, headers, body),
+        )
+        .await
+        .map_err(|_| TransportError::Timeout("control HTTP request timed out".into()))??;
+        let _ = tokio::time::timeout(Duration::from_secs(2), tls.shutdown()).await;
         Ok(resp)
     }
 
@@ -1280,6 +1442,53 @@ impl ControlClient {
         })
     }
 
+    /// Open-mode LAN media connect without prior pairing (A/V only; file/clipboard stay PQC-only).
+    pub async fn connect_open(&self, peer_id: &str) -> Result<StreamSessionInfo, TransportError> {
+        let connect_req = ConnectRequest {
+            peer_id: peer_id.to_string(),
+            challenge_id: String::new(),
+            hmac_signature_hex: String::new(),
+            hybrid_init: None,
+            is_usb_loopback: false,
+        };
+        let body = serde_json::to_vec(&connect_req)
+            .map_err(|e| TransportError::Protocol(e.to_string()))?;
+        let resp = self
+            .send_request(
+                "POST",
+                "/api/connect",
+                &[("Content-Type", "application/json")],
+                &body,
+            )
+            .await?;
+        if resp.status == 403 {
+            return Err(TransportError::Forbidden(
+                "Open connect rejected (Zero-Trust PQC pairing required)".into(),
+            ));
+        }
+        if resp.status != 200 {
+            return Err(TransportError::Protocol(format!(
+                "POST /api/connect (Open) failed with HTTP {}",
+                resp.status
+            )));
+        }
+        let conn: ConnectResponse = serde_json::from_slice(&resp.body)
+            .map_err(|e| TransportError::Protocol(e.to_string()))?;
+        Ok(StreamSessionInfo {
+            session_token: conn.session_token,
+            session_keys: None,
+            protocol: conn.protocol,
+            security_mode: conn.security_mode,
+            media_uri: conn.media_uri,
+            control_port: conn.control_port,
+            rtsp_port: conn.rtsp_port,
+            srt_port: conn.srt_port,
+            whep_port: conn.whep_port,
+            cipher_suite: conn.cipher_suite,
+            cert_sha256: self.expected_cert_sha256,
+        })
+    }
+
     /// Exchanges an SDP offer/answer over the authenticated TLS 1.3 PQC control channel.
     pub async fn exchange_webrtc_offer(
         &self,
@@ -1312,5 +1521,40 @@ impl ControlClient {
         let answer_sdp = String::from_utf8(resp.body)
             .map_err(|_| TransportError::WebRtc("invalid UTF-8 SDP answer".into()))?;
         Ok((answer_sdp, location))
+    }
+
+    /// Requests the paired remote server to reconfigure protocol/security/resolution
+    /// for an automated real-device benchmark run (PQC-authenticated only).
+    pub async fn configure_benchmark(
+        &self,
+        session_token: &str,
+        req: &BenchmarkConfigRequest,
+    ) -> Result<(), TransportError> {
+        let body = serde_json::to_vec(req)
+            .map_err(|e| TransportError::InvalidConfig(format!("benchmark json encode: {e}")))?;
+        let resp = self
+            .send_request(
+                "POST",
+                "/api/benchmark/configure",
+                &[
+                    ("Content-Type", "application/json"),
+                    (SESSION_TOKEN_HEADER, session_token),
+                ],
+                &body,
+            )
+            .await?;
+        if resp.status == 403 {
+            return Err(TransportError::Forbidden(
+                "benchmark configure rejected (403 Forbidden)".into(),
+            ));
+        }
+        if resp.status != 200 {
+            let msg = String::from_utf8_lossy(&resp.body);
+            return Err(TransportError::InvalidConfig(format!(
+                "POST /api/benchmark/configure failed ({}): {}",
+                resp.status, msg
+            )));
+        }
+        Ok(())
     }
 }

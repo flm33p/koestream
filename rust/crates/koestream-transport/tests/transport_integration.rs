@@ -870,3 +870,200 @@ async fn webrtc_nack_recovers_under_packet_loss() {
     client.shutdown().await.unwrap();
     server.shutdown().await.unwrap();
 }
+
+#[tokio::test]
+async fn otp_single_use_and_pair_rate_limit() {
+    let cfg = loopback_config(StreamingProtocol::Rtsp, SecurityMode::ZeroTrustPqc);
+    let server_crypto = Arc::new(Mutex::new(CryptoService::new("rl-server")));
+    let sessions = Arc::new(SessionRegistry::new());
+    let mut ctrl = PqcControlServer::with_generated_cert(
+        "Phone",
+        "rl-server",
+        cfg,
+        server_crypto.clone(),
+        sessions,
+    )
+    .unwrap();
+    let addr = ctrl.start().await.unwrap();
+    let cli = ControlClient::new(addr, None);
+
+    // 1. Single-use OTP: first pair succeeds, second with same OTP is rejected.
+    let qr = server_crypto.lock().await.create_qr_pairing_payload(
+        "Phone",
+        vec!["127.0.0.1".into()],
+        addr.port(),
+    );
+    let mut cli_crypto = CryptoService::new("rl-desktop");
+    cli.pair_with_otp(&mut cli_crypto, "Desktop", &qr.otp_token, addr.port())
+        .await
+        .expect("first pair with valid OTP must succeed");
+
+    let mut second_crypto = CryptoService::new("rl-attacker");
+    let replay_err = cli
+        .pair_with_otp(&mut second_crypto, "Attacker", &qr.otp_token, addr.port())
+        .await;
+    assert!(
+        matches!(
+            replay_err,
+            Err(koestream_transport::TransportError::Forbidden(_))
+        ),
+        "reused OTP must be rejected with 403 Forbidden"
+    );
+
+    // 2. Rate-limit: 5 failed attempts from same IP trigger HTTP 429 on 6th attempt.
+    let bad_body = serde_json::json!({
+        "peer_id": "bad",
+        "computer_name": "Bad",
+        "otp_token": "000000",
+        "x25519_pub_hex": hex::encode(second_crypto.public_keys().x25519_pub),
+        "mlkem768_commit_hex": hex::encode(second_crypto.public_keys().mlkem768_pub_hash),
+        "signaling_port": addr.port(),
+    });
+    let raw = serde_json::to_vec(&bad_body).unwrap();
+    for _ in 0..4 {
+        let resp = cli
+            .send_request(
+                "POST",
+                "/api/pair",
+                &[("Content-Type", "application/json")],
+                &raw,
+            )
+            .await
+            .unwrap();
+        assert_eq!(resp.status, 403);
+    }
+    let blocked = cli
+        .send_request(
+            "POST",
+            "/api/pair",
+            &[("Content-Type", "application/json")],
+            &raw,
+        )
+        .await
+        .unwrap();
+    assert_eq!(blocked.status, 429);
+
+    ctrl.shutdown().await;
+}
+
+#[tokio::test]
+async fn file_transfer_sanitizes_transfer_id_and_enforces_size_limit() {
+    assert!(koestream_transport::sanitize_transfer_id("../escape").is_err());
+    assert!(koestream_transport::sanitize_transfer_id("").is_err());
+    assert!(koestream_transport::sanitize_transfer_id("a/b").is_err());
+    assert!(koestream_transport::sanitize_transfer_id("a\0b").is_err());
+    assert_eq!(
+        koestream_transport::sanitize_transfer_id("abc_123-XYZ").unwrap(),
+        "abc_123-XYZ"
+    );
+
+    let downloads_dir = tempfile::tempdir().unwrap();
+    let cfg = loopback_config(StreamingProtocol::Rtsp, SecurityMode::ZeroTrustPqc);
+    let server_crypto = Arc::new(Mutex::new(CryptoService::new("ft-sec-srv")));
+    let sessions = Arc::new(SessionRegistry::new());
+    let mut ctrl = PqcControlServer::with_generated_cert(
+        "Phone",
+        "ft-sec-srv",
+        cfg,
+        server_crypto.clone(),
+        sessions,
+    )
+    .unwrap();
+    let receiver = Arc::new(FileTransferReceiver::new(
+        downloads_dir.path().to_path_buf(),
+        false,
+        None,
+    ));
+    ctrl.set_file_handler(receiver.control_handler()).await;
+    let addr = ctrl.start().await.unwrap();
+
+    let qr = server_crypto.lock().await.create_qr_pairing_payload(
+        "Phone",
+        vec!["127.0.0.1".into()],
+        addr.port(),
+    );
+    let cli = ControlClient::new(addr, None);
+    let mut cli_crypto = CryptoService::new("ft-sec-cli");
+    cli.pair_with_otp(&mut cli_crypto, "Desktop", &qr.otp_token, addr.port())
+        .await
+        .unwrap();
+    let session = cli.connect_pqc(&cli_crypto).await.unwrap();
+    let token = session.session_token;
+    let control_key = session.session_keys.unwrap().control_key;
+
+    // 1. Traversal transfer_id rejected with 400.
+    let bad_init = serde_json::to_vec(&serde_json::json!({
+        "transfer_id": "../evil",
+        "peer_id": "ft-sec-cli",
+        "peer_name": "Desktop",
+        "file_name": "test.bin",
+        "relative_path": "test.bin",
+        "total_bytes": 4,
+        "expected_sha256": "",
+        "file_index": 1,
+        "total_files_count": 1,
+    }))
+    .unwrap();
+    let resp = cli
+        .send_request(
+            "POST",
+            "/api/file/init",
+            &[
+                ("Content-Type", "application/json"),
+                (koestream_transport::SESSION_TOKEN_HEADER, &token),
+            ],
+            &bad_init,
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status, 400);
+
+    // 2. Oversized chunk exceeding total_bytes fails with 413 and removes .part file.
+    let ok_init = serde_json::to_vec(&serde_json::json!({
+        "transfer_id": "size_check_01",
+        "peer_id": "ft-sec-cli",
+        "peer_name": "Desktop",
+        "file_name": "small.bin",
+        "relative_path": "small.bin",
+        "total_bytes": 4,
+        "expected_sha256": "",
+        "file_index": 1,
+        "total_files_count": 1,
+    }))
+    .unwrap();
+    let init_resp = cli
+        .send_request(
+            "POST",
+            "/api/file/init",
+            &[
+                ("Content-Type", "application/json"),
+                (koestream_transport::SESSION_TOKEN_HEADER, &token),
+            ],
+            &ok_init,
+        )
+        .await
+        .unwrap();
+    assert_eq!(init_resp.status, 200);
+
+    let enc = koestream_crypto::encrypt_generic_payload(&control_key, &[0xAAu8; 16]).unwrap();
+    let chunk_resp = cli
+        .send_request(
+            "POST",
+            "/api/file/chunk",
+            &[
+                ("Content-Type", "application/octet-stream"),
+                (koestream_transport::SESSION_TOKEN_HEADER, &token),
+                ("X-Transfer-Id", "size_check_01"),
+            ],
+            &enc,
+        )
+        .await
+        .unwrap();
+    assert_eq!(chunk_resp.status, 413);
+    assert!(!downloads_dir
+        .path()
+        .join(".koestream-size_check_01.part")
+        .exists());
+
+    ctrl.shutdown().await;
+}

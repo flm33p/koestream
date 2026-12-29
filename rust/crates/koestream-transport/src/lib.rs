@@ -14,9 +14,10 @@ pub mod usb_adb;
 pub mod webrtc;
 
 pub use control::{
-    ActiveSession, ChallengeResponse, ConnectRequest, ConnectResponse, ControlClient,
-    FileControlHandler, HttpRequest, HttpResponse, NodeInfoResponse, PairRequest, PairResponse,
-    PqcControlServer, SessionRegistry, WebRtcOfferHandler, SESSION_TOKEN_HEADER,
+    ActiveSession, BenchmarkConfigHandler, BenchmarkConfigRequest, ChallengeResponse,
+    ConnectRequest, ConnectResponse, ControlClient, FileControlHandler, HttpRequest, HttpResponse,
+    NodeInfoResponse, PairRequest, PairResponse, PqcControlServer, SessionRegistry,
+    WebRtcOfferHandler, SESSION_TOKEN_HEADER,
 };
 pub use discovery::{
     get_local_lan_ips, BeaconPayload, DiscoveredDevice, DiscoveryService, DiscoverySource,
@@ -24,10 +25,10 @@ pub use discovery::{
 };
 pub use error::TransportError;
 pub use file_transfer::{
-    resolve_collision_safe_path, sanitize_relative_path, ActiveTransferProgress,
-    ClipboardReceivedNotice, ConfirmTransferCallback, FileTransferClient, FileTransferReceiver,
-    IncomingTransferRequest, TransferCompletionNotice, TransferDirection, TransferState,
-    DEFAULT_CHUNK_SIZE,
+    resolve_collision_safe_path, sanitize_relative_path, sanitize_transfer_id,
+    ActiveTransferProgress, ClipboardReceivedNotice, ConfirmTransferCallback, FileTransferClient,
+    FileTransferReceiver, IncomingTransferRequest, TransferCompletionNotice, TransferDirection,
+    TransferState, DEFAULT_CHUNK_SIZE,
 };
 pub use impairment::{
     precise_sleep, DelayedUdpSender, ImpairmentEngine, ProxyImpairmentStats, UdpImpairmentProxy,
