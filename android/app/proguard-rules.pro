@@ -17,3 +17,6 @@
 -keep class io.flutter.view.** { *; }
 -keep class io.flutter.** { *; }
 -keep class io.flutter.plugins.** { *; }
+
+# Flutter deferred components optional Play Core references (not used by KoeStream)
+-dontwarn com.google.android.play.core.**
