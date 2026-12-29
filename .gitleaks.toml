@@ -1,0 +1,12 @@
+title = "KoeStream Gitleaks Config"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Allowlist cryptographic algorithm names matched as generic-api-key false positives"
+stopwords = [
+  "ChaCha20-Poly1305",
+  "X25519MLKEM768",
+  "ML-KEM-768",
+]

@@ -31,8 +31,8 @@ jobs:
       - name: Scan git history and working tree
         shell: bash
         run: |
-          gitleaks git --redact --verbose
-          gitleaks dir --redact --verbose
+          gitleaks git --config .gitleaks.toml --redact --verbose
+          gitleaks dir --config .gitleaks.toml --redact --verbose
 
   rust:
     name: Rust (${{ matrix.os }})
@@ -59,6 +59,12 @@ jobs:
         if: runner.os == 'Windows'
         uses: ilammy/setup-nasm@v1
 
+      - name: Install Linux D-Bus dev library (keyring / libdbus-sys)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config libdbus-1-dev
+
       - name: Check formatting
         if: runner.os == 'Linux'
         run: cargo fmt --manifest-path rust/Cargo.toml --all -- --check
@@ -81,6 +87,11 @@ jobs:
         with:
           channel: stable
           cache: true
+
+      - name: Install Linux GTK / X11 dev libraries (cnativeapi / window_manager)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config libgtk-3-dev libx11-dev libxi-dev libayatana-appindicator3-dev
 
       - name: Install Dart/Flutter dependencies
         run: flutter pub get
