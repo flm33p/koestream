@@ -69,11 +69,11 @@ def run_cmd(cmd: list[str], check: bool = True) -> subprocess.CompletedProcess:
     )
 
 
-def run_streaming(cmd: list[str], label: str) -> None:
+def run_streaming(cmd: list[str], label: str, cwd: Path | None = None) -> None:
     print(f"[*] Executing ({label}): {' '.join(cmd)}")
     proc = subprocess.Popen(
         cmd,
-        cwd=str(ROOT),
+        cwd=str(cwd or ROOT),
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         text=True,
@@ -468,13 +468,12 @@ def build_rust_ffi(target: str) -> Path:
                 "-o",
                 str(jni_out),
                 "build",
-                "--manifest-path",
-                manifest,
                 "-p",
                 "koestream-ffi",
                 "--release",
             ],
             "cargo ndk koestream-ffi (android arm64-v8a)",
+            cwd=ROOT / "rust",
         )
         out = jni_out / "arm64-v8a" / "libkoestream_ffi.so"
         if not out.is_file():
