@@ -207,8 +207,43 @@ fn resolve_adb_executable(workspace_root: Option<&Path>) -> PathBuf {
             candidates.push(root.join("tools").join("adb").join("adb.exe"));
         }
         candidates.push(PathBuf::from("tools").join("adb").join("adb.exe"));
+        if let Ok(exe) = std::env::current_exe() {
+            if let Some(dir) = exe.parent() {
+                candidates.push(dir.join("tools").join("adb").join("adb.exe"));
+                candidates.push(dir.join("adb.exe"));
+            }
+        }
+        for var in ["ANDROID_HOME", "ANDROID_SDK_ROOT"] {
+            if let Ok(val) = std::env::var(var) {
+                if !val.trim().is_empty() {
+                    candidates.push(PathBuf::from(val).join("platform-tools").join("adb.exe"));
+                }
+            }
+        }
+        if let Ok(local) = std::env::var("LOCALAPPDATA") {
+            candidates.push(
+                PathBuf::from(local)
+                    .join("Android")
+                    .join("Sdk")
+                    .join("platform-tools")
+                    .join("adb.exe"),
+            );
+        }
+        if let Ok(profile) = std::env::var("USERPROFILE") {
+            candidates.push(
+                PathBuf::from(profile)
+                    .join("AppData")
+                    .join("Local")
+                    .join("Android")
+                    .join("Sdk")
+                    .join("platform-tools")
+                    .join("adb.exe"),
+            );
+        }
+        candidates.push(PathBuf::from(r"C:\Android\Sdk\platform-tools\adb.exe"));
+        candidates.push(PathBuf::from(r"C:\platform-tools\adb.exe"));
         for c in candidates {
-            if c.exists() {
+            if c.is_file() {
                 return c;
             }
         }
@@ -216,7 +251,46 @@ fn resolve_adb_executable(workspace_root: Option<&Path>) -> PathBuf {
     }
     #[cfg(not(target_os = "windows"))]
     {
-        let _ = workspace_root;
+        let mut candidates = Vec::new();
+        if let Some(root) = workspace_root {
+            candidates.push(root.join("tools").join("adb").join("adb"));
+        }
+        candidates.push(PathBuf::from("tools").join("adb").join("adb"));
+        if let Ok(exe) = std::env::current_exe() {
+            if let Some(dir) = exe.parent() {
+                candidates.push(dir.join("tools").join("adb").join("adb"));
+                candidates.push(dir.join("adb"));
+            }
+        }
+        for var in ["ANDROID_HOME", "ANDROID_SDK_ROOT"] {
+            if let Ok(val) = std::env::var(var) {
+                if !val.trim().is_empty() {
+                    candidates.push(PathBuf::from(val).join("platform-tools").join("adb"));
+                }
+            }
+        }
+        if let Ok(home) = std::env::var("HOME") {
+            candidates.push(
+                PathBuf::from(&home)
+                    .join("Android")
+                    .join("Sdk")
+                    .join("platform-tools")
+                    .join("adb"),
+            );
+            candidates.push(
+                PathBuf::from(home)
+                    .join("Library")
+                    .join("Android")
+                    .join("sdk")
+                    .join("platform-tools")
+                    .join("adb"),
+            );
+        }
+        for c in candidates {
+            if c.is_file() {
+                return c;
+            }
+        }
         PathBuf::from("adb")
     }
 }
@@ -224,6 +298,8 @@ fn resolve_adb_executable(workspace_root: Option<&Path>) -> PathBuf {
 fn apply_windows_env(_cmd: &mut Command) {
     #[cfg(target_os = "windows")]
     {
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        _cmd.creation_flags(CREATE_NO_WINDOW);
         if let Ok(profile) = std::env::var("USERPROFILE") {
             _cmd.env("ANDROID_USER_HOME", profile);
         }
