@@ -86,6 +86,13 @@ android {
             )
         }
     }
+
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+            excludes += setOf("**/libcnativeapi.so")
+        }
+    }
 }
 
 gradle.taskGraph.whenReady {

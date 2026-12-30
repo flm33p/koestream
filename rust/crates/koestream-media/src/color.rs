@@ -1,3 +1,4 @@
+#[cfg(not(target_os = "android"))]
 use yuvutils_rs::{
     rgba_to_yuv_nv12, yuv_nv12_to_rgba, YuvBiPlanarImage, YuvBiPlanarImageMut, YuvConversionMode,
     YuvRange, YuvStandardMatrix,
@@ -7,6 +8,7 @@ use crate::error::MediaError;
 use crate::types::Rotation;
 
 /// SIMD-accelerated NV12 -> RGBA32 conversion (AVX2/SSE/NEON via `yuvutils-rs`).
+/// On Android, delegates to the scalar baseline since hardware MediaCodec handles video.
 pub fn nv12_to_rgba_simd(
     y_plane: &[u8],
     y_stride: u32,
@@ -16,33 +18,42 @@ pub fn nv12_to_rgba_simd(
     height: u32,
     dst_rgba: &mut [u8],
 ) -> Result<(), MediaError> {
-    let rgba_stride = width * 4;
-    let needed = (rgba_stride * height) as usize;
-    if dst_rgba.len() < needed {
-        return Err(MediaError::BufferTooSmall {
-            expected: needed,
-            actual: dst_rgba.len(),
-        });
+    #[cfg(target_os = "android")]
+    {
+        return nv12_to_rgba_scalar(
+            y_plane, y_stride, uv_plane, uv_stride, width, height, dst_rgba,
+        );
     }
+    #[cfg(not(target_os = "android"))]
+    {
+        let rgba_stride = width * 4;
+        let needed = (rgba_stride * height) as usize;
+        if dst_rgba.len() < needed {
+            return Err(MediaError::BufferTooSmall {
+                expected: needed,
+                actual: dst_rgba.len(),
+            });
+        }
 
-    let img = YuvBiPlanarImage {
-        y_plane,
-        y_stride,
-        uv_plane,
-        uv_stride,
-        width,
-        height,
-    };
+        let img = YuvBiPlanarImage {
+            y_plane,
+            y_stride,
+            uv_plane,
+            uv_stride,
+            width,
+            height,
+        };
 
-    yuv_nv12_to_rgba(
-        &img,
-        dst_rgba,
-        rgba_stride,
-        YuvRange::Limited,
-        YuvStandardMatrix::Bt709,
-        YuvConversionMode::Balanced,
-    )
-    .map_err(|e| MediaError::ColorConversionError(format!("nv12_to_rgba_simd failed: {e:?}")))
+        yuv_nv12_to_rgba(
+            &img,
+            dst_rgba,
+            rgba_stride,
+            YuvRange::Limited,
+            YuvStandardMatrix::Bt709,
+            YuvConversionMode::Balanced,
+        )
+        .map_err(|e| MediaError::ColorConversionError(format!("nv12_to_rgba_simd failed: {e:?}")))
+    }
 }
 
 /// Scalar pure-Rust NV12 -> RGBA32 baseline (BT.709 limited range) for tests and benchmarks.
@@ -153,6 +164,7 @@ pub fn rgba_to_yuyv_simd(
 }
 
 /// SIMD-accelerated RGBA32 -> NV12 conversion via `yuvutils-rs`.
+/// On Android, uses a compact safe scalar BT.709 limited-range fallback.
 pub fn rgba_to_nv12_simd(
     rgba: &[u8],
     width: u32,
@@ -160,24 +172,76 @@ pub fn rgba_to_nv12_simd(
     dst_y: &mut [u8],
     dst_uv: &mut [u8],
 ) -> Result<(), MediaError> {
-    let mut out_img = YuvBiPlanarImageMut {
-        y_plane: yuvutils_rs::BufferStoreMut::Borrowed(dst_y),
-        y_stride: width,
-        uv_plane: yuvutils_rs::BufferStoreMut::Borrowed(dst_uv),
-        uv_stride: width,
-        width,
-        height,
-    };
+    #[cfg(target_os = "android")]
+    {
+        let w = width as usize;
+        let h = height as usize;
+        let rgba_needed = w * h * 4;
+        let y_needed = w * h;
+        let uv_needed = w * h.div_ceil(2);
+        if rgba.len() < rgba_needed {
+            return Err(MediaError::BufferTooSmall {
+                expected: rgba_needed,
+                actual: rgba.len(),
+            });
+        }
+        if dst_y.len() < y_needed {
+            return Err(MediaError::BufferTooSmall {
+                expected: y_needed,
+                actual: dst_y.len(),
+            });
+        }
+        if dst_uv.len() < uv_needed {
+            return Err(MediaError::BufferTooSmall {
+                expected: uv_needed,
+                actual: dst_uv.len(),
+            });
+        }
+        for y in 0..h {
+            let srow = &rgba[y * w * 4..(y + 1) * w * 4];
+            let yrow = &mut dst_y[y * w..(y + 1) * w];
+            for x in 0..w {
+                let p = &srow[x * 4..x * 4 + 4];
+                let (r, g, b) = (i32::from(p[0]), i32::from(p[1]), i32::from(p[2]));
+                yrow[x] = (((47 * r + 157 * g + 16 * b + 128) >> 8) + 16).clamp(16, 235) as u8;
+            }
+            if y.is_multiple_of(2) {
+                let uv_row = &mut dst_uv[(y / 2) * w..(y / 2 + 1) * w];
+                for x in (0..w).step_by(2) {
+                    let p = &srow[x * 4..x * 4 + 4];
+                    let (r, g, b) = (i32::from(p[0]), i32::from(p[1]), i32::from(p[2]));
+                    let u = (((-26 * r - 87 * g + 112 * b + 128) >> 8) + 128).clamp(16, 240) as u8;
+                    let v = (((112 * r - 102 * g - 10 * b + 128) >> 8) + 128).clamp(16, 240) as u8;
+                    uv_row[x] = u;
+                    if x + 1 < w {
+                        uv_row[x + 1] = v;
+                    }
+                }
+            }
+        }
+        return Ok(());
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let mut out_img = YuvBiPlanarImageMut {
+            y_plane: yuvutils_rs::BufferStoreMut::Borrowed(dst_y),
+            y_stride: width,
+            uv_plane: yuvutils_rs::BufferStoreMut::Borrowed(dst_uv),
+            uv_stride: width,
+            width,
+            height,
+        };
 
-    rgba_to_yuv_nv12(
-        &mut out_img,
-        rgba,
-        width * 4,
-        YuvRange::Limited,
-        YuvStandardMatrix::Bt709,
-        YuvConversionMode::Balanced,
-    )
-    .map_err(|e| MediaError::ColorConversionError(format!("rgba_to_nv12_simd failed: {e:?}")))
+        rgba_to_yuv_nv12(
+            &mut out_img,
+            rgba,
+            width * 4,
+            YuvRange::Limited,
+            YuvStandardMatrix::Bt709,
+            YuvConversionMode::Balanced,
+        )
+        .map_err(|e| MediaError::ColorConversionError(format!("rgba_to_nv12_simd failed: {e:?}")))
+    }
 }
 
 /// Applies quarter-turn rotation and optional horizontal mirroring to an RGBA32 buffer.

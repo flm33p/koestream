@@ -327,6 +327,124 @@ pub fn encrypt_clipboard_text(key: &[u8; 32], text: &str) -> Result<String, Cryp
     Ok(hex::encode(packet))
 }
 
+/// Reusable ChaCha20-Poly1305 AEAD cipher for high-throughput file streaming.
+///
+/// Uses a single random 4-byte transfer prefix combined with a strictly monotonic
+/// 8-byte big-endian chunk index as the 12-byte nonce, authenticating the nonce
+/// as AAD to prevent chunk reordering, replay, or truncation.
+pub struct StreamChunkCipher {
+    cipher: ChaCha20Poly1305,
+    prefix: Option<[u8; 4]>,
+}
+
+impl StreamChunkCipher {
+    /// Creates a sender cipher with a fresh random 4-byte transfer prefix.
+    pub fn new_sender(key: &[u8; 32]) -> Self {
+        let mut prefix = [0u8; 4];
+        OsRng.fill_bytes(&mut prefix);
+        Self {
+            cipher: ChaCha20Poly1305::new(key.into()),
+            prefix: Some(prefix),
+        }
+    }
+
+    /// Creates a receiver cipher that locks onto the prefix observed in chunk 0.
+    pub fn new_receiver(key: &[u8; 32]) -> Self {
+        Self {
+            cipher: ChaCha20Poly1305::new(key.into()),
+            prefix: None,
+        }
+    }
+
+    /// Encrypts `plaintext` for `chunk_idx` into `out` (`nonce(12B) || ciphertext || tag(16B)`).
+    pub fn encrypt_into(
+        &self,
+        chunk_idx: u64,
+        plaintext: &[u8],
+        out: &mut Vec<u8>,
+    ) -> Result<(), CryptoError> {
+        let prefix = self.prefix.ok_or_else(|| {
+            CryptoError::InvalidPacket("stream sender missing nonce prefix".into())
+        })?;
+        let mut nonce_bytes = [0u8; NONCE_LEN];
+        nonce_bytes[..4].copy_from_slice(&prefix);
+        nonce_bytes[4..12].copy_from_slice(&chunk_idx.to_be_bytes());
+        let nonce = Nonce::from_slice(&nonce_bytes);
+
+        let ciphertext = self
+            .cipher
+            .encrypt(
+                nonce,
+                Payload {
+                    msg: plaintext,
+                    aad: &nonce_bytes,
+                },
+            )
+            .map_err(|_| CryptoError::AeadEncryptFailed)?;
+
+        out.clear();
+        out.reserve(NONCE_LEN + ciphertext.len());
+        out.extend_from_slice(&nonce_bytes);
+        out.extend_from_slice(&ciphertext);
+        Ok(())
+    }
+
+    /// Decrypts `packet` and verifies it matches `expected_chunk_idx` and the locked transfer prefix.
+    pub fn decrypt_expected(
+        &mut self,
+        expected_chunk_idx: u64,
+        packet: &[u8],
+    ) -> Result<Vec<u8>, CryptoError> {
+        if packet.len() < MIN_PACKET_LEN {
+            return Err(CryptoError::InvalidPacket(format!(
+                "encrypted stream chunk too short: {} bytes (min {MIN_PACKET_LEN})",
+                packet.len()
+            )));
+        }
+        let nonce_bytes: [u8; NONCE_LEN] = packet[..NONCE_LEN]
+            .try_into()
+            .map_err(|_| CryptoError::InvalidPacket("invalid stream chunk nonce slice".into()))?;
+        let obs_prefix: [u8; 4] = [
+            nonce_bytes[0],
+            nonce_bytes[1],
+            nonce_bytes[2],
+            nonce_bytes[3],
+        ];
+        let obs_idx = u64::from_be_bytes([
+            nonce_bytes[4],
+            nonce_bytes[5],
+            nonce_bytes[6],
+            nonce_bytes[7],
+            nonce_bytes[8],
+            nonce_bytes[9],
+            nonce_bytes[10],
+            nonce_bytes[11],
+        ]);
+        if obs_idx != expected_chunk_idx {
+            return Err(CryptoError::ReplayDetected);
+        }
+        match self.prefix {
+            Some(expected_prefix) if expected_prefix != obs_prefix => {
+                return Err(CryptoError::ReplayDetected);
+            }
+            None => {
+                self.prefix = Some(obs_prefix);
+            }
+            _ => {}
+        }
+        let nonce = Nonce::from_slice(&nonce_bytes);
+        self.cipher
+            .decrypt(
+                nonce,
+                Payload {
+                    msg: &packet[NONCE_LEN..],
+                    aad: &nonce_bytes,
+                },
+            )
+            .map_err(|_| CryptoError::AeadDecryptFailed)
+    }
+}
+
 /// Decrypts a hex-encoded clipboard payload produced by [`encrypt_clipboard_text`].
 pub fn decrypt_clipboard_text(key: &[u8; 32], cipher_hex: &str) -> Result<String, CryptoError> {
     let bytes =

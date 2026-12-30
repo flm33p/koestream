@@ -15,9 +15,9 @@ pub mod webrtc;
 
 pub use control::{
     ActiveSession, BenchmarkConfigHandler, BenchmarkConfigRequest, ChallengeResponse,
-    ConnectRequest, ConnectResponse, ControlClient, FileControlHandler, HttpRequest, HttpResponse,
-    NodeInfoResponse, PairRequest, PairResponse, PqcControlServer, SessionRegistry,
-    WebRtcOfferHandler, SESSION_TOKEN_HEADER,
+    ConnectRequest, ConnectResponse, ControlClient, FileControlHandler, FileStreamHandler,
+    HttpHead, HttpRequest, HttpResponse, NodeInfoResponse, PairRequest, PairResponse,
+    PqcControlServer, ServerTlsStream, SessionRegistry, WebRtcOfferHandler, SESSION_TOKEN_HEADER,
 };
 pub use discovery::{
     get_local_lan_ips, BeaconPayload, DiscoveredDevice, DiscoveryService, DiscoverySource,
@@ -28,7 +28,7 @@ pub use file_transfer::{
     resolve_collision_safe_path, sanitize_relative_path, sanitize_transfer_id,
     ActiveTransferProgress, ClipboardReceivedNotice, ConfirmTransferCallback, FileTransferClient,
     FileTransferReceiver, IncomingTransferRequest, TransferCompletionNotice, TransferDirection,
-    TransferState, DEFAULT_CHUNK_SIZE,
+    TransferState, DEFAULT_CHUNK_SIZE, STREAM_CHUNK_SIZE,
 };
 pub use impairment::{
     precise_sleep, DelayedUdpSender, ImpairmentEngine, ProxyImpairmentStats, UdpImpairmentProxy,

@@ -52,6 +52,7 @@ class MainActivity : FlutterActivity() {
         private const val REQ_PICK_FILES = 2001
         private const val REQ_PICK_DIRECTORY = 2002
         private const val STALE_CACHE_MS = 60L * 60L * 1000L // 1 hour
+        private const val FILE_COPY_BUFFER_SIZE = 256 * 1024 // 256 KB
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -447,7 +448,7 @@ class MainActivity : FlutterActivity() {
                     values
                 ) ?: return stagingPath
                 contentResolver.openOutputStream(uri)?.use { out ->
-                    source.inputStream().use { inp -> inp.copyTo(out) }
+                    source.inputStream().use { inp -> inp.copyTo(out, bufferSize = FILE_COPY_BUFFER_SIZE) }
                 }
                 values.clear()
                 values.put(MediaStore.Downloads.IS_PENDING, 0)
@@ -462,7 +463,7 @@ class MainActivity : FlutterActivity() {
                 ).apply { mkdirs() }
                 val dest = File(dir, fileName)
                 source.inputStream().use { inp ->
-                    FileOutputStream(dest).use { out -> inp.copyTo(out) }
+                    FileOutputStream(dest).use { out -> inp.copyTo(out, bufferSize = FILE_COPY_BUFFER_SIZE) }
                 }
                 source.delete()
                 MediaScannerConnection.scanFile(
@@ -485,7 +486,7 @@ class MainActivity : FlutterActivity() {
             val destFile = File(shareCacheDir, fileName)
             contentResolver.openInputStream(uri)?.use { input ->
                 FileOutputStream(destFile).use { output ->
-                    input.copyTo(output)
+                    input.copyTo(output, bufferSize = FILE_COPY_BUFFER_SIZE)
                 }
             }
             destFile.absolutePath
@@ -529,7 +530,7 @@ class MainActivity : FlutterActivity() {
                     val destFile = File(targetDir, displayName)
                     contentResolver.openInputStream(docUri)?.use { input ->
                         FileOutputStream(destFile).use { output ->
-                            input.copyTo(output)
+                            input.copyTo(output, bufferSize = FILE_COPY_BUFFER_SIZE)
                         }
                     }
                 }

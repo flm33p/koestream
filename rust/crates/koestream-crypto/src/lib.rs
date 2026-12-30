@@ -20,8 +20,8 @@ pub mod types;
 
 pub use aead::{
     decrypt_clipboard_text, decrypt_generic_payload, encrypt_clipboard_text,
-    encrypt_generic_payload, MediaCipher, MediaFrameHeader, ReplayWindow, MAX_EPOCH_DURATION,
-    MAX_PACKETS_PER_EPOCH, MIN_PACKET_LEN, NONCE_LEN, TAG_LEN,
+    encrypt_generic_payload, MediaCipher, MediaFrameHeader, ReplayWindow, StreamChunkCipher,
+    MAX_EPOCH_DURATION, MAX_PACKETS_PER_EPOCH, MIN_PACKET_LEN, NONCE_LEN, TAG_LEN,
 };
 pub use auth::{
     generate_challenge_nonce, sign_challenge, ChallengeAuthenticator, SessionTokenEntry,
