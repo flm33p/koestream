@@ -2,6 +2,14 @@
 
 All notable changes to **KoeStream** are documented in this file in both English and Spanish, adhering to [Semantic Versioning](https://semver.org/) and [Conventional Commits](https://www.conventionalcommits.org/).
 
+## [v1.0.1] — 2026-12-30
+
+### 🇬🇧 English Release Notes / 🇪🇸 Notas de la Versión
+
+#### 🔧 Engineering & Maintenance / Ingeniería y Mantenimiento
+- Merge pull request #1 from flm33p/perf/fast-transfer-and-slim-apk (caa5836)
+- perf(transfer): stream E2EE files over persistent TLS and slim APK/desktop builds (2e21a00)
+
 ## [v1.0.0] — 2026-12-26
 
 ### 🇬🇧 English Release Notes / 🇪🇸 Notas de la Versión
