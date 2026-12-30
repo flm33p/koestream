@@ -453,37 +453,42 @@
     const verEl = document.getElementById("stat-version");
     const starsEl = document.getElementById("stat-stars");
     const totalDlEl = document.getElementById("stat-downloads");
-    if (!statusEl && !starsEl) return;
+    const brandVers = document.querySelectorAll(".brand-ver");
+    if (!statusEl && !starsEl && brandVers.length === 0) return;
 
     const headers = { Accept: "application/vnd.github+json" };
 
-    try {
-      const repoResp = await fetch(`https://api.github.com/repos/${REPO_OWNER}/${REPO_NAME}`, { headers });
-      if (repoResp.ok) {
-        const repoJson = await repoResp.json();
-        if (starsEl && typeof repoJson.stargazers_count === "number") {
-          starsEl.textContent = String(repoJson.stargazers_count);
+    if (starsEl) {
+      try {
+        const repoResp = await fetch(`https://api.github.com/repos/${REPO_OWNER}/${REPO_NAME}`, { headers });
+        if (repoResp.ok) {
+          const repoJson = await repoResp.json();
+          if (typeof repoJson.stargazers_count === "number") {
+            starsEl.textContent = String(repoJson.stargazers_count);
+          }
         }
+      } catch (_) {
+        // ignore gracefully
       }
-    } catch (_) {
-      // ignore gracefully
     }
 
     try {
-      const relListResp = await fetch(
-        `https://api.github.com/repos/${REPO_OWNER}/${REPO_NAME}/releases?per_page=20`,
-        { headers }
-      );
-      if (relListResp.ok) {
-        const list = await relListResp.json();
-        if (Array.isArray(list)) {
-          let total = 0;
-          list.forEach((rel) => {
-            (rel.assets || []).forEach((a) => {
-              total += a.download_count || 0;
+      if (totalDlEl) {
+        const relListResp = await fetch(
+          `https://api.github.com/repos/${REPO_OWNER}/${REPO_NAME}/releases?per_page=20`,
+          { headers }
+        );
+        if (relListResp.ok) {
+          const list = await relListResp.json();
+          if (Array.isArray(list)) {
+            let total = 0;
+            list.forEach((rel) => {
+              (rel.assets || []).forEach((a) => {
+                total += a.download_count || 0;
+              });
             });
-          });
-          if (totalDlEl) totalDlEl.textContent = total.toLocaleString();
+            totalDlEl.textContent = total.toLocaleString();
+          }
         }
       }
 
@@ -497,7 +502,13 @@
       }
 
       const latest = await latestResp.json();
-      if (verEl && latest.tag_name) verEl.textContent = latest.tag_name;
+      if (latest.tag_name) {
+        if (verEl) verEl.textContent = latest.tag_name;
+        brandVers.forEach((el) => {
+          el.textContent = latest.tag_name;
+        });
+        document.title = document.title.replace(/v\d+\.\d+\.\d+/, latest.tag_name);
+      }
 
       const assets = Array.isArray(latest.assets) ? latest.assets : [];
       const findAsset = (pred) => assets.find((a) => pred((a.name || "").toLowerCase()));

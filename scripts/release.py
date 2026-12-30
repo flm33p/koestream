@@ -208,6 +208,38 @@ def write_version_files(version: str, build: int) -> None:
     CARGO_TOML_PATH.write_text(updated_cargo, encoding="utf-8")
     print(f"[+] Updated pubspec.yaml -> {version}+{build} and rust/Cargo.toml -> {version}")
 
+    for site_file in (ROOT / "site" / "index.html", ROOT / "site" / "engineering.html"):
+        if not site_file.exists():
+            continue
+        html = site_file.read_text(encoding="utf-8")
+        html = re.sub(
+            r'(<span class="brand-ver">)v\d+\.\d+\.\d+(</span>)',
+            rf"\g<1>v{version}\g<2>",
+            html,
+        )
+        html = re.sub(
+            r'(<strong id="stat-version">)v\d+\.\d+\.\d+(</strong>)',
+            rf"\g<1>v{version}\g<2>",
+            html,
+        )
+        html = re.sub(
+            r"(<title>KoeStream )v\d+\.\d+\.\d+",
+            rf"\g<1>v{version}",
+            html,
+        )
+        html = re.sub(
+            r"(KoeStream )v\d+\.\d+\.\d+(?=\.)",
+            rf"\g<1>v{version}",
+            html,
+        )
+        html = re.sub(
+            r'((?:styles\.css|app\.js)\?v=)[^"\']+',
+            rf"\g<1>{version}",
+            html,
+        )
+        site_file.write_text(html, encoding="utf-8")
+        print(f"[+] Synced {site_file.relative_to(ROOT)} -> v{version}")
+
 
 def parse_github_remote() -> tuple[str, str]:
     """Extracts (owner, repo) from git remote origin; defaults to flm33p/koestream."""
@@ -985,6 +1017,9 @@ def commit_and_tag(version: str, no_push: bool) -> None:
     files_to_add = ["pubspec.yaml", "rust/Cargo.toml", "CHANGELOG.md"]
     if (ROOT / "rust" / "Cargo.lock").exists():
         files_to_add.append("rust/Cargo.lock")
+    for rel_site in ("site/index.html", "site/engineering.html"):
+        if (ROOT / rel_site).exists():
+            files_to_add.append(rel_site)
     run_cmd(["git", "add", *files_to_add], check=True)
 
     commit_msg = f"chore(release): {tag_name}"
