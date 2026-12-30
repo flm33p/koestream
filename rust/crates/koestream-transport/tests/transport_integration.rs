@@ -1067,3 +1067,298 @@ async fn file_transfer_sanitizes_transfer_id_and_enforces_size_limit() {
 
     ctrl.shutdown().await;
 }
+
+#[tokio::test]
+async fn control_ping_endpoint_returns_200() {
+    let cfg = loopback_config(StreamingProtocol::Rtsp, SecurityMode::ZeroTrustPqc);
+    let srv_crypto = Arc::new(Mutex::new(CryptoService::new("ping-srv")));
+    let sessions = Arc::new(SessionRegistry::new());
+    let mut srv =
+        PqcControlServer::with_generated_cert("Ping", "ping-srv", cfg, srv_crypto, sessions)
+            .unwrap();
+    let addr = srv.start().await.unwrap();
+
+    let cli = ControlClient::new(addr, Some(srv.certificate().cert_sha256));
+    cli.ping()
+        .await
+        .expect("GET /api/ping should return 200 OK");
+    // Second ping reuses cached ClientConfig.
+    cli.ping()
+        .await
+        .expect("cached TLS ping should return 200 OK");
+
+    srv.shutdown().await;
+}
+
+#[tokio::test]
+async fn file_transfer_stream_v1_roundtrip_and_throughput() {
+    use std::sync::atomic::AtomicBool;
+    use std::time::Instant;
+
+    let src_dir = tempfile::tempdir().unwrap();
+    let downloads_dir = tempfile::tempdir().unwrap();
+    let src_file = src_dir.path().join("big_payload.bin");
+
+    // Generate 16 MB deterministic payload.
+    let total_bytes: usize = 16 * 1024 * 1024;
+    let mut data = vec![0u8; total_bytes];
+    for (i, b) in data.iter_mut().enumerate() {
+        *b = ((i.wrapping_mul(31) ^ (i >> 8)) & 0xFF) as u8;
+    }
+    std::fs::write(&src_file, &data).unwrap();
+
+    let cfg = loopback_config(StreamingProtocol::Rtsp, SecurityMode::ZeroTrustPqc);
+    let srv_crypto = Arc::new(Mutex::new(CryptoService::new("stream-srv")));
+    let sessions = Arc::new(SessionRegistry::new());
+    let mut srv = PqcControlServer::with_generated_cert(
+        "Receiver",
+        "stream-srv",
+        cfg,
+        srv_crypto.clone(),
+        sessions,
+    )
+    .unwrap();
+    let receiver = Arc::new(FileTransferReceiver::new(
+        downloads_dir.path().to_path_buf(),
+        false,
+        None,
+    ));
+    srv.set_file_handler(receiver.control_handler()).await;
+    srv.set_file_stream_handler(receiver.stream_handler()).await;
+    let addr = srv.start().await.unwrap();
+
+    let qr = srv_crypto.lock().await.create_qr_pairing_payload(
+        "Receiver",
+        vec!["127.0.0.1".into()],
+        addr.port(),
+    );
+    let cli = ControlClient::new(addr, Some(srv.certificate().cert_sha256));
+    let mut cli_crypto = CryptoService::new("stream-cli");
+    cli.pair_with_otp(&mut cli_crypto, "Sender", &qr.otp_token, addr.port())
+        .await
+        .unwrap();
+    let session = cli.connect_pqc(&cli_crypto).await.unwrap();
+    let ft_cli = FileTransferClient::new(
+        cli,
+        session.session_token,
+        session.session_keys.unwrap().control_key,
+        "stream-cli",
+        "Sender",
+    );
+
+    let cancel = AtomicBool::new(false);
+    let mut progress_calls = 0usize;
+    let mut last_sent = 0u64;
+    let t0 = Instant::now();
+    let sha = ft_cli
+        .send_file_in_batch_with_progress(
+            &src_file,
+            "big_payload.bin",
+            2,
+            5,
+            Some(&cancel),
+            |sent, total, _bps| {
+                progress_calls += 1;
+                last_sent = sent;
+                assert_eq!(total, total_bytes as u64);
+            },
+        )
+        .await
+        .expect("stream v1 transfer");
+    let elapsed_s = t0.elapsed().as_secs_f64().max(0.001);
+    let mb_per_s = (total_bytes as f64 / (1024.0 * 1024.0)) / elapsed_s;
+    eprintln!("[stream_v1 16MB loopback] {mb_per_s:.1} MB/s in {elapsed_s:.3}s ({progress_calls} progress callbacks)");
+
+    assert_eq!(last_sent, total_bytes as u64);
+    assert!(progress_calls >= 2, "expected initial + final progress");
+    assert!(
+        progress_calls < 64,
+        "progress callbacks should be throttled (got {progress_calls})"
+    );
+    let saved = downloads_dir.path().join("big_payload.bin");
+    let saved_bytes = std::fs::read(&saved).expect("saved file");
+    assert_eq!(saved_bytes.len(), total_bytes);
+    assert_eq!(saved_bytes, data);
+    assert_eq!(sha.len(), 64);
+
+    // Ensure receiver recorded batch index 2/5.
+    let final_prog = receiver.subscribe_progress().borrow().clone().unwrap();
+    assert_eq!(final_prog.current_file_index, 2);
+    assert_eq!(final_prog.total_files_count, 5);
+
+    srv.shutdown().await;
+}
+
+#[tokio::test]
+async fn file_transfer_stream_v1_cancel_cleans_part_file() {
+    use std::sync::atomic::AtomicBool;
+
+    let src_dir = tempfile::tempdir().unwrap();
+    let downloads_dir = tempfile::tempdir().unwrap();
+    let src_file = src_dir.path().join("cancel_me.bin");
+    std::fs::write(&src_file, vec![0x5Au8; 2 * 1024 * 1024]).unwrap();
+
+    let cfg = loopback_config(StreamingProtocol::Rtsp, SecurityMode::ZeroTrustPqc);
+    let srv_crypto = Arc::new(Mutex::new(CryptoService::new("cancel-srv")));
+    let sessions = Arc::new(SessionRegistry::new());
+    let mut srv = PqcControlServer::with_generated_cert(
+        "Receiver",
+        "cancel-srv",
+        cfg,
+        srv_crypto.clone(),
+        sessions,
+    )
+    .unwrap();
+    let receiver = Arc::new(FileTransferReceiver::new(
+        downloads_dir.path().to_path_buf(),
+        false,
+        None,
+    ));
+    srv.set_file_handler(receiver.control_handler()).await;
+    srv.set_file_stream_handler(receiver.stream_handler()).await;
+    let addr = srv.start().await.unwrap();
+
+    let qr = srv_crypto.lock().await.create_qr_pairing_payload(
+        "Receiver",
+        vec!["127.0.0.1".into()],
+        addr.port(),
+    );
+    let cli = ControlClient::new(addr, Some(srv.certificate().cert_sha256));
+    let mut cli_crypto = CryptoService::new("cancel-cli");
+    cli.pair_with_otp(&mut cli_crypto, "Sender", &qr.otp_token, addr.port())
+        .await
+        .unwrap();
+    let session = cli.connect_pqc(&cli_crypto).await.unwrap();
+    let ft_cli = FileTransferClient::new(
+        cli,
+        session.session_token,
+        session.session_keys.unwrap().control_key,
+        "cancel-cli",
+        "Sender",
+    );
+
+    let cancel = AtomicBool::new(true);
+    let res = ft_cli
+        .send_file(&src_file, "cancel_me.bin", Some(&cancel))
+        .await;
+    assert!(res.is_err());
+
+    // Give server a moment to remove the .part file.
+    tokio::time::sleep(Duration::from_millis(80)).await;
+    let remaining: Vec<_> = std::fs::read_dir(downloads_dir.path())
+        .unwrap()
+        .flatten()
+        .collect();
+    assert!(
+        remaining.is_empty(),
+        "expected no leftover files after cancel, found: {remaining:?}"
+    );
+
+    srv.shutdown().await;
+}
+
+#[tokio::test]
+async fn file_transfer_stream_v1_corrupt_sha256_rejected() {
+    use tokio::io::AsyncWriteExt;
+
+    let downloads_dir = tempfile::tempdir().unwrap();
+    let cfg = loopback_config(StreamingProtocol::Rtsp, SecurityMode::ZeroTrustPqc);
+    let srv_crypto = Arc::new(Mutex::new(CryptoService::new("sha-srv")));
+    let sessions = Arc::new(SessionRegistry::new());
+    let mut srv = PqcControlServer::with_generated_cert(
+        "Receiver",
+        "sha-srv",
+        cfg,
+        srv_crypto.clone(),
+        sessions,
+    )
+    .unwrap();
+    let receiver = Arc::new(FileTransferReceiver::new(
+        downloads_dir.path().to_path_buf(),
+        false,
+        None,
+    ));
+    srv.set_file_handler(receiver.control_handler()).await;
+    srv.set_file_stream_handler(receiver.stream_handler()).await;
+    let addr = srv.start().await.unwrap();
+
+    let qr = srv_crypto.lock().await.create_qr_pairing_payload(
+        "Receiver",
+        vec!["127.0.0.1".into()],
+        addr.port(),
+    );
+    let cli = ControlClient::new(addr, Some(srv.certificate().cert_sha256));
+    let mut cli_crypto = CryptoService::new("sha-cli");
+    cli.pair_with_otp(&mut cli_crypto, "Sender", &qr.otp_token, addr.port())
+        .await
+        .unwrap();
+    let session = cli.connect_pqc(&cli_crypto).await.unwrap();
+    let token = session.session_token;
+    let control_key = session.session_keys.unwrap().control_key;
+
+    let init_body = serde_json::to_vec(&serde_json::json!({
+        "transfer_id": "corrupt_sha_01",
+        "peer_id": "sha-cli",
+        "peer_name": "Sender",
+        "file_name": "bad.bin",
+        "relative_path": "bad.bin",
+        "total_bytes": 16,
+        "expected_sha256": "",
+        "file_index": 1,
+        "total_files_count": 1,
+    }))
+    .unwrap();
+    let init_resp = cli
+        .send_request(
+            "POST",
+            "/api/file/init",
+            &[
+                ("Content-Type", "application/json"),
+                (koestream_transport::SESSION_TOKEN_HEADER, &token),
+            ],
+            &init_body,
+        )
+        .await
+        .unwrap();
+    assert_eq!(init_resp.status, 200);
+    let init_json: serde_json::Value = serde_json::from_slice(&init_resp.body).unwrap();
+    assert_eq!(
+        init_json.get("stream_v1").and_then(|v| v.as_bool()),
+        Some(true)
+    );
+
+    let mut tls = cli.open_tls_stream().await.unwrap();
+    let head = format!(
+        "POST /api/file/stream HTTP/1.1\r\nHost: {addr}\r\nContent-Type: application/octet-stream\r\nX-KoeStream-Token: {token}\r\nX-Transfer-Id: corrupt_sha_01\r\nConnection: close\r\n\r\n"
+    );
+    tls.write_all(head.as_bytes()).await.unwrap();
+
+    let cipher = koestream_crypto::StreamChunkCipher::new_sender(&control_key);
+    let mut enc = Vec::new();
+    cipher.encrypt_into(0, &[0x42u8; 16], &mut enc).unwrap();
+    let mut hdr = [0u8; 5];
+    hdr[0] = 0x01;
+    hdr[1..5].copy_from_slice(&(enc.len() as u32).to_be_bytes());
+    tls.write_all(&hdr).await.unwrap();
+    tls.write_all(&enc).await.unwrap();
+
+    // Send wrong SHA-256 in FINISH frame.
+    let mut finish_hdr = [0u8; 5];
+    finish_hdr[0] = 0x02;
+    finish_hdr[1..5].copy_from_slice(&(32u32).to_be_bytes());
+    tls.write_all(&finish_hdr).await.unwrap();
+    tls.write_all(&[0xFFu8; 32]).await.unwrap();
+    tls.flush().await.unwrap();
+
+    let resp = koestream_transport::control::read_http_response(&mut tls)
+        .await
+        .unwrap();
+    assert_eq!(resp.status, 422);
+    assert!(!downloads_dir
+        .path()
+        .join(".koestream-corrupt_sha_01.part")
+        .exists());
+    assert!(!downloads_dir.path().join("bad.bin").exists());
+
+    srv.shutdown().await;
+}

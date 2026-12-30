@@ -1,4 +1,4 @@
-/* KoeStream v1.0.0 — Zero-dependency interactive landing & engineering dashboard */
+/* KoeStream — Zero-dependency interactive landing & engineering dashboard */
 (() => {
   const REPO_OWNER = "flm33p";
   const REPO_NAME = "koestream";
@@ -21,7 +21,7 @@
       "nav.menu": "Menu",
       "hero.title": "Your Android phone as a camera & mic. Minimal latency, real security.",
       "hero.sub": "Connect your phone to your PC over Wi-Fi or USB and use it instantly in Discord, Zoom, Meet, or OBS. No accounts, no cloud, end-to-end encrypted.",
-      "hero.cta_dl": "Download v1.0.0",
+      "hero.cta_dl": "Download Latest",
       "hero.cta_win": "Download for Windows (.exe)",
       "hero.cta_android": "Download Android APK",
       "hero.cta_linux": "Download for Linux (.tar.gz)",
@@ -120,7 +120,7 @@
       "nav.menu": "Menú",
       "hero.title": "Tu Android como cámara y micro. Mínima latencia y seguridad real.",
       "hero.sub": "Conecta tu móvil al PC por Wi-Fi o cable USB y úsalo al instante en Discord, Zoom, Meet u OBS. Sin cuentas, sin nube y con cifrado de extremo a extremo.",
-      "hero.cta_dl": "Descargar v1.0.0",
+      "hero.cta_dl": "Descargar última versión",
       "hero.cta_win": "Descargar para Windows (.exe)",
       "hero.cta_android": "Descargar APK Android",
       "hero.cta_linux": "Descargar para Linux (.tar.gz)",

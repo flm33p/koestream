@@ -74,12 +74,80 @@ fn prioritize_lan_ips(mut ips: Vec<String>) -> Vec<String> {
 }
 
 struct NativeIngressBridge {
-    server_transport: Arc<Mutex<Option<Box<dyn MediaTransport>>>>,
-    audio_config: Arc<RwLock<AudioConfig>>,
-    opus_encoder: Arc<Mutex<Option<OpusEncoderWrapper>>>,
+    video_tx: tokio::sync::mpsc::Sender<EncodedVideoFrame>,
+    audio_tx: tokio::sync::mpsc::Sender<(i64, u32, u8, Vec<i16>)>,
     mic_enabled: Arc<AtomicBool>,
     audio_only: Arc<AtomicBool>,
-    rt: tokio::runtime::Handle,
+}
+
+impl NativeIngressBridge {
+    fn new(
+        server_transport: Arc<Mutex<Option<Box<dyn MediaTransport>>>>,
+        audio_config: Arc<RwLock<AudioConfig>>,
+        opus_encoder: Arc<Mutex<Option<OpusEncoderWrapper>>>,
+        mic_enabled: Arc<AtomicBool>,
+        audio_only: Arc<AtomicBool>,
+        rt: &tokio::runtime::Handle,
+    ) -> Self {
+        let (video_tx, mut video_rx) = tokio::sync::mpsc::channel::<EncodedVideoFrame>(16);
+        let (audio_tx, mut audio_rx) = tokio::sync::mpsc::channel::<(i64, u32, u8, Vec<i16>)>(32);
+
+        let srv_v = server_transport.clone();
+        rt.spawn(async move {
+            while let Some(frame) = video_rx.recv().await {
+                let mut guard = srv_v.lock().await;
+                if let Some(transport) = guard.as_mut() {
+                    let _ = transport.send_video_nalu(&frame).await;
+                }
+            }
+        });
+
+        let srv_a = server_transport;
+        rt.spawn(async move {
+            while let Some((pts_us, sample_rate, channels, pcm_vec)) = audio_rx.recv().await {
+                let cfg = audio_config.read().await.clone();
+                let encoded = match cfg.codec {
+                    AudioCodec::Opus => {
+                        let mut guard = opus_encoder.lock().await;
+                        if guard.is_none() {
+                            *guard = OpusEncoderWrapper::new(cfg.clone()).ok();
+                        }
+                        let Some(enc) = guard.as_mut() else {
+                            continue;
+                        };
+                        match enc.encode(&pcm_vec) {
+                            Ok(data) if !data.is_empty() => EncodedAudioFrame {
+                                codec: AudioCodec::Opus,
+                                sample_rate,
+                                channels,
+                                pts_us,
+                                data,
+                            },
+                            _ => continue,
+                        }
+                    }
+                    AudioCodec::Pcm48k => EncodedAudioFrame {
+                        codec: AudioCodec::Pcm48k,
+                        sample_rate,
+                        channels,
+                        pts_us,
+                        data: koestream_media::pcm_i16_to_le_bytes(&pcm_vec),
+                    },
+                };
+                let mut guard = srv_a.lock().await;
+                if let Some(transport) = guard.as_mut() {
+                    let _ = transport.send_audio_frame(&encoded).await;
+                }
+            }
+        });
+
+        Self {
+            video_tx,
+            audio_tx,
+            mic_enabled,
+            audio_only,
+        }
+    }
 }
 
 impl MediaIngressSink for NativeIngressBridge {
@@ -87,58 +155,16 @@ impl MediaIngressSink for NativeIngressBridge {
         if self.audio_only.load(Ordering::Relaxed) {
             return;
         }
-        let srv = self.server_transport.clone();
-        self.rt.spawn(async move {
-            let mut guard = srv.lock().await;
-            if let Some(transport) = guard.as_mut() {
-                let _ = transport.send_video_nalu(&frame).await;
-            }
-        });
+        let _ = self.video_tx.try_send(frame);
     }
 
     fn on_audio_pcm(&self, pts_us: i64, sample_rate: u32, channels: u8, pcm: &[i16]) {
         if !self.mic_enabled.load(Ordering::Relaxed) && !self.audio_only.load(Ordering::Relaxed) {
             return;
         }
-        let pcm_vec = pcm.to_vec();
-        let srv = self.server_transport.clone();
-        let cfg_lock = self.audio_config.clone();
-        let enc_lock = self.opus_encoder.clone();
-        self.rt.spawn(async move {
-            let cfg = cfg_lock.read().await.clone();
-            let encoded = match cfg.codec {
-                AudioCodec::Opus => {
-                    let mut guard = enc_lock.lock().await;
-                    if guard.is_none() {
-                        *guard = OpusEncoderWrapper::new(cfg.clone()).ok();
-                    }
-                    let Some(enc) = guard.as_mut() else {
-                        return;
-                    };
-                    match enc.encode(&pcm_vec) {
-                        Ok(data) if !data.is_empty() => EncodedAudioFrame {
-                            codec: AudioCodec::Opus,
-                            sample_rate,
-                            channels,
-                            pts_us,
-                            data,
-                        },
-                        _ => return,
-                    }
-                }
-                AudioCodec::Pcm48k => EncodedAudioFrame {
-                    codec: AudioCodec::Pcm48k,
-                    sample_rate,
-                    channels,
-                    pts_us,
-                    data: koestream_media::pcm_i16_to_le_bytes(&pcm_vec),
-                },
-            };
-            let mut guard = srv.lock().await;
-            if let Some(transport) = guard.as_mut() {
-                let _ = transport.send_audio_frame(&encoded).await;
-            }
-        });
+        let _ = self
+            .audio_tx
+            .try_send((pts_us, sample_rate, channels, pcm.to_vec()));
     }
 }
 
@@ -229,14 +255,14 @@ pub fn runtime() -> Arc<KoeStreamRuntime> {
             let mic_enabled = Arc::new(AtomicBool::new(true));
             let audio_only = Arc::new(AtomicBool::new(false));
 
-            set_media_ingress_sink(Arc::new(NativeIngressBridge {
-                server_transport: server_transport.clone(),
-                audio_config: audio_config.clone(),
-                opus_encoder: opus_encoder.clone(),
-                mic_enabled: mic_enabled.clone(),
-                audio_only: audio_only.clone(),
-                rt: tokio_rt.handle().clone(),
-            }));
+            set_media_ingress_sink(Arc::new(NativeIngressBridge::new(
+                server_transport.clone(),
+                audio_config.clone(),
+                opus_encoder.clone(),
+                mic_enabled.clone(),
+                audio_only.clone(),
+                tokio_rt.handle(),
+            )));
 
             Arc::new(KoeStreamRuntime {
                 tokio_rt,
@@ -546,6 +572,7 @@ impl KoeStreamRuntime {
 
             let receiver = self.build_file_receiver();
             srv.set_file_handler(receiver.control_handler()).await;
+            srv.set_file_stream_handler(receiver.stream_handler()).await;
             self.spawn_file_receiver_forwarders(receiver.clone());
 
             match srv.start().await {
@@ -784,6 +811,8 @@ impl KoeStreamRuntime {
             // Always-on E2EE file transfer receiver.
             let receiver = self.build_file_receiver();
             ctrl.set_file_handler(receiver.control_handler()).await;
+            ctrl.set_file_stream_handler(receiver.stream_handler())
+                .await;
             self.spawn_file_receiver_forwarders(receiver.clone());
             *self.file_receiver.write().await = Some(receiver);
 
@@ -1574,9 +1603,11 @@ impl KoeStreamRuntime {
                 let file_name = rel_name.clone();
                 let file_idx = idx as u32 + 1;
                 if let Err(e) = ft_cli
-                    .send_file_with_progress(
+                    .send_file_in_batch_with_progress(
                         &path,
                         &rel_name,
+                        idx + 1,
+                        total_files as usize,
                         Some(&self.transfer_cancel),
                         |sent_bytes, total, speed_bps| {
                             let _ = tx.send(Some(FfiTransferProgress {
@@ -2079,6 +2110,8 @@ impl KoeStreamRuntime {
             let mut tick_count: u64 = 0;
             let probe_in_flight = Arc::new(AtomicBool::new(false));
             let consecutive_failures = Arc::new(AtomicU32::new(0));
+            let mut cached_probe_client: Option<(String, u16, Option<[u8; 32]>, ControlClient)> =
+                None;
             loop {
                 ticker.tick().await;
                 tick_count = tick_count.wrapping_add(1);
@@ -2097,28 +2130,54 @@ impl KoeStreamRuntime {
                         let ip = p.ip.clone();
                         let port = p.control_port;
                         let cert_sha256 = p.cert_sha256;
+                        let probe_client = match cached_probe_client.as_ref() {
+                            Some((c_ip, c_port, c_cert, cli))
+                                if c_ip == &ip && *c_port == port && *c_cert == cert_sha256 =>
+                            {
+                                Some(cli.clone())
+                            }
+                            _ => format!("{ip}:{port}")
+                                .parse::<SocketAddr>()
+                                .ok()
+                                .map(|addr| {
+                                    let cli = ControlClient::new(addr, cert_sha256);
+                                    cached_probe_client =
+                                        Some((ip.clone(), port, cert_sha256, cli.clone()));
+                                    cli
+                                }),
+                        };
                         let probe_flag = probe_in_flight.clone();
                         let fail_cnt = consecutive_failures.clone();
                         let me_probe = me.clone();
                         tokio::spawn(async move {
-                            let ok_rtt =
-                                if let Ok(addr) = format!("{ip}:{port}").parse::<SocketAddr>() {
-                                    let ctrl = ControlClient::new(addr, cert_sha256);
-                                    let t0 = std::time::Instant::now();
-                                    match tokio::time::timeout(
-                                        Duration::from_millis(1500),
-                                        ctrl.fetch_info(),
-                                    )
+                            let ok_rtt = if let Some(ctrl) = probe_client {
+                                let t0 = std::time::Instant::now();
+                                match tokio::time::timeout(Duration::from_millis(1500), ctrl.ping())
                                     .await
-                                    {
-                                        Ok(Ok(_)) => {
-                                            Some((t0.elapsed().as_secs_f64() * 1000.0).max(0.1))
-                                        }
-                                        _ => None,
+                                {
+                                    Ok(Ok(())) => {
+                                        Some((t0.elapsed().as_secs_f64() * 1000.0).max(0.1))
                                     }
-                                } else {
-                                    None
-                                };
+                                    Ok(Err(_)) => {
+                                        // Fallback to /api/info for v1.0.0 peers without /api/ping.
+                                        let t1 = std::time::Instant::now();
+                                        match tokio::time::timeout(
+                                            Duration::from_millis(1500),
+                                            ctrl.fetch_info(),
+                                        )
+                                        .await
+                                        {
+                                            Ok(Ok(_)) => {
+                                                Some((t1.elapsed().as_secs_f64() * 1000.0).max(0.1))
+                                            }
+                                            _ => None,
+                                        }
+                                    }
+                                    Err(_) => None,
+                                }
+                            } else {
+                                None
+                            };
                             if let Some(rtt_ms) = ok_rtt {
                                 fail_cnt.store(0, Ordering::Relaxed);
                                 me_probe
@@ -2135,6 +2194,7 @@ impl KoeStreamRuntime {
                         });
                     }
                 } else {
+                    cached_probe_client = None;
                     consecutive_failures.store(0, Ordering::Relaxed);
                 }
 

@@ -12,10 +12,12 @@ workspace = true
 
 [dependencies]
 opus-pure.workspace = true
-yuvutils-rs.workspace = true
 thiserror.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+
+[target.'cfg(not(target_os = "android"))'.dependencies]
+yuvutils-rs.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
 libloading.workspace = true

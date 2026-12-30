@@ -48,7 +48,7 @@ cc = "1.2"
 libloading = "0.8"
 libc = "0.2"
 jni = "0.21"
-tokio = { version = "1", features = ["full"] }
+tokio = { version = "1", features = ["rt-multi-thread", "net", "time", "sync", "io-util", "fs", "macros", "process"] }
 tokio-rustls = "0.26"
 str0m = { version = "0.26", default-features = false, features = ["aws-lc-rs"] }
 srt-tokio = "0.5"
@@ -61,3 +61,27 @@ socket2 = "0.6"
 tracing = "0.1"
 async-trait = "0.1"
 flutter_rust_bridge = "=2.13.0"
+
+[profile.release]
+opt-level = "s"
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
+
+[profile.release.package.koestream-crypto]
+opt-level = 3
+
+[profile.release.package.koestream-media]
+opt-level = 3
+
+[profile.release.package.chacha20poly1305]
+opt-level = 3
+
+[profile.release.package.ml-kem]
+opt-level = 3
+
+[profile.release.package.x25519-dalek]
+opt-level = 3
+
+[profile.release.package.yuvutils-rs]
+opt-level = 3

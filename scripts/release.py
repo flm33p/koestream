@@ -416,7 +416,7 @@ def stage_windows_release(release_dir: Path) -> Path:
     staging.mkdir(parents=True, exist_ok=True)
 
     for file in release_dir.rglob("*"):
-        if file.is_file() and file.suffix.lower() != ".pdb":
+        if file.is_file() and file.suffix.lower() not in {".pdb", ".lib", ".exp"}:
             rel_path = file.relative_to(release_dir)
             dest = staging / rel_path
             dest.parent.mkdir(parents=True, exist_ok=True)
@@ -580,7 +580,10 @@ def build_windows_release(flutter_bin: str, version: str) -> list[Path]:
     print(f" Building KoeStream Windows Release (x64) [v{version}]")
     print("=" * 68)
     build_rust_ffi("windows")
-    run_streaming([flutter_bin, "build", "windows", "--release"], "flutter build windows")
+    run_streaming(
+        [flutter_bin, "build", "windows", "--release", "--split-debug-info=build/windows/symbols"],
+        "flutter build windows",
+    )
 
     candidates = [
         ROOT / "build" / "windows" / "x64" / "runner" / "Release",
@@ -610,7 +613,18 @@ def build_android_release(flutter_bin: str, version: str) -> Path:
     print("=" * 68)
     verify_android_release_signing()
     build_rust_ffi("android")
-    run_streaming([flutter_bin, "build", "apk", "--release"], "flutter build apk")
+    run_streaming(
+        [
+            flutter_bin,
+            "build",
+            "apk",
+            "--release",
+            "--target-platform",
+            "android-arm64",
+            "--split-debug-info=build/app/outputs/symbols",
+        ],
+        "flutter build apk",
+    )
 
     raw_apk = ROOT / "build" / "app" / "outputs" / "flutter-apk" / "app-release.apk"
     if not raw_apk.exists():
@@ -698,7 +712,7 @@ def try_build_linux_via_wsl(version: str) -> Path | None:
                 "-e",
                 "bash",
                 "-lc",
-                f"cd '{wsl_root}' && cargo build --release --manifest-path rust/Cargo.toml -p koestream-ffi && flutter build linux --release",
+                f"cd '{wsl_root}' && cargo build --release --manifest-path rust/Cargo.toml -p koestream-ffi && flutter build linux --release --split-debug-info=build/linux/symbols",
             ],
             "WSL cargo + flutter build linux",
         )
@@ -733,7 +747,10 @@ def build_linux_release(flutter_bin: str, version: str, strict: bool = True) -> 
         return None
 
     build_rust_ffi("linux")
-    run_streaming([flutter_bin, "build", "linux", "--release"], "flutter build linux")
+    run_streaming(
+        [flutter_bin, "build", "linux", "--release", "--split-debug-info=build/linux/symbols"],
+        "flutter build linux",
+    )
     candidates = [
         ROOT / "build" / "linux" / "x64" / "release" / "bundle",
         ROOT / "build" / "linux" / "arm64" / "release" / "bundle",

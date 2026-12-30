@@ -2,7 +2,7 @@ use std::collections::{HashMap, VecDeque};
 use std::future::Future;
 use std::net::SocketAddr;
 use std::pin::Pin;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 use koestream_crypto::{
@@ -42,6 +42,22 @@ const PAIR_RATE_LIMIT_WINDOW: Duration = Duration::from_secs(60);
 const PAIR_MAX_FAILURES_PER_WINDOW: usize = 5;
 /// Maximum concurrent pending challenge nonces.
 const MAX_PENDING_CHALLENGES: usize = 512;
+
+/// Parsed HTTP/1.1 request head (without body).
+#[derive(Debug, Clone)]
+pub struct HttpHead {
+    pub method: String,
+    pub path: String,
+    pub headers: HashMap<String, String>,
+}
+
+impl HttpHead {
+    pub fn header(&self, name: &str) -> Option<&str> {
+        self.headers
+            .get(&name.to_ascii_lowercase())
+            .map(|s| s.as_str())
+    }
+}
 
 /// Parsed HTTP/1.1 request.
 #[derive(Debug, Clone)]
@@ -108,11 +124,12 @@ impl HttpResponse {
     }
 }
 
-/// Reads one HTTP/1.1 request from an async stream.
-pub async fn read_http_request<S: AsyncRead + Unpin>(
+/// Reads only the HTTP/1.1 request head (up to `\r\n\r\n`) and returns any already-read body bytes.
+pub async fn read_http_head<S: AsyncRead + Unpin>(
     stream: &mut S,
-) -> Result<Option<HttpRequest>, TransportError> {
+) -> Result<Option<(HttpHead, Vec<u8>)>, TransportError> {
     let mut buf = Vec::with_capacity(4096);
+    let mut tmp = [0u8; 4096];
     let header_end = loop {
         if let Some(pos) = find_header_end(&buf) {
             break pos;
@@ -120,7 +137,6 @@ pub async fn read_http_request<S: AsyncRead + Unpin>(
         if buf.len() >= MAX_HTTP_HEADERS_BYTES {
             return Err(TransportError::Protocol("HTTP headers too large".into()));
         }
-        let mut tmp = [0u8; 2048];
         let n = stream.read(&mut tmp).await?;
         if n == 0 {
             if buf.is_empty() {
@@ -156,7 +172,26 @@ pub async fn read_http_request<S: AsyncRead + Unpin>(
         }
     }
 
-    let content_length = headers
+    let body_start = header_end + 4;
+    let leftover = buf[body_start..].to_vec();
+
+    Ok(Some((
+        HttpHead {
+            method,
+            path,
+            headers,
+        },
+        leftover,
+    )))
+}
+
+async fn read_http_body<S: AsyncRead + Unpin>(
+    stream: &mut S,
+    head: HttpHead,
+    mut body: Vec<u8>,
+) -> Result<HttpRequest, TransportError> {
+    let content_length = head
+        .headers
         .get("content-length")
         .and_then(|v| v.parse::<usize>().ok())
         .unwrap_or(0);
@@ -164,26 +199,38 @@ pub async fn read_http_request<S: AsyncRead + Unpin>(
         return Err(TransportError::Protocol("HTTP body too large".into()));
     }
 
-    let body_start = header_end + 4;
-    let mut body = buf[body_start..].to_vec();
-    while body.len() < content_length {
-        let mut tmp = vec![0u8; (content_length - body.len()).min(16 * 1024)];
-        let n = stream.read(&mut tmp).await?;
-        if n == 0 {
-            return Err(TransportError::Protocol(
-                "unexpected EOF while reading HTTP body".into(),
-            ));
+    if body.len() < content_length {
+        let mut tmp = vec![0u8; 64 * 1024];
+        body.reserve(content_length - body.len());
+        while body.len() < content_length {
+            let max_read = (content_length - body.len()).min(tmp.len());
+            let n = stream.read(&mut tmp[..max_read]).await?;
+            if n == 0 {
+                return Err(TransportError::Protocol(
+                    "unexpected EOF while reading HTTP body".into(),
+                ));
+            }
+            body.extend_from_slice(&tmp[..n]);
         }
-        body.extend_from_slice(&tmp[..n]);
     }
     body.truncate(content_length);
 
-    Ok(Some(HttpRequest {
-        method,
-        path,
-        headers,
+    Ok(HttpRequest {
+        method: head.method,
+        path: head.path,
+        headers: head.headers,
         body,
-    }))
+    })
+}
+
+/// Reads one HTTP/1.1 request from an async stream.
+pub async fn read_http_request<S: AsyncRead + Unpin>(
+    stream: &mut S,
+) -> Result<Option<HttpRequest>, TransportError> {
+    let Some((head, leftover)) = read_http_head(stream).await? else {
+        return Ok(None);
+    };
+    read_http_body(stream, head, leftover).await.map(Some)
 }
 
 /// Writes an HTTP/1.1 response with `Content-Length` and `Connection: close`.
@@ -211,8 +258,15 @@ pub async fn write_http_response<S: AsyncWrite + Unpin>(
     }
     out.push_str("\r\n");
 
-    stream.write_all(out.as_bytes()).await?;
-    if !resp.body.is_empty() {
+    if resp.body.is_empty() {
+        stream.write_all(out.as_bytes()).await?;
+    } else if resp.body.len() <= 64 * 1024 {
+        let mut combined = Vec::with_capacity(out.len() + resp.body.len());
+        combined.extend_from_slice(out.as_bytes());
+        combined.extend_from_slice(&resp.body);
+        stream.write_all(&combined).await?;
+    } else {
+        stream.write_all(out.as_bytes()).await?;
         stream.write_all(&resp.body).await?;
     }
     stream.flush().await?;
@@ -244,8 +298,15 @@ pub async fn send_http_over_stream<S: AsyncRead + AsyncWrite + Unpin>(
         body.len()
     ));
 
-    stream.write_all(head.as_bytes()).await?;
-    if !body.is_empty() {
+    if body.is_empty() {
+        stream.write_all(head.as_bytes()).await?;
+    } else if body.len() <= 64 * 1024 {
+        let mut combined = Vec::with_capacity(head.len() + body.len());
+        combined.extend_from_slice(head.as_bytes());
+        combined.extend_from_slice(body);
+        stream.write_all(&combined).await?;
+    } else {
+        stream.write_all(head.as_bytes()).await?;
         stream.write_all(body).await?;
     }
     stream.flush().await?;
@@ -258,6 +319,7 @@ pub async fn read_http_response<S: AsyncRead + Unpin>(
     stream: &mut S,
 ) -> Result<HttpResponse, TransportError> {
     let mut buf = Vec::with_capacity(4096);
+    let mut tmp = [0u8; 4096];
     let header_end = loop {
         if let Some(pos) = find_header_end(&buf) {
             break pos;
@@ -267,7 +329,6 @@ pub async fn read_http_response<S: AsyncRead + Unpin>(
                 "HTTP response headers too large".into(),
             ));
         }
-        let mut tmp = [0u8; 2048];
         let n = stream.read(&mut tmp).await?;
         if n == 0 {
             return Err(TransportError::Protocol(
@@ -312,13 +373,17 @@ pub async fn read_http_response<S: AsyncRead + Unpin>(
                 "HTTP response body too large".into(),
             ));
         }
-        while body.len() < expected {
-            let mut tmp = vec![0u8; (expected - body.len()).min(16 * 1024)];
-            let n = stream.read(&mut tmp).await?;
-            if n == 0 {
-                break;
+        if body.len() < expected {
+            let mut rbuf = vec![0u8; 64 * 1024];
+            body.reserve(expected - body.len());
+            while body.len() < expected {
+                let max_read = (expected - body.len()).min(rbuf.len());
+                let n = stream.read(&mut rbuf[..max_read]).await?;
+                if n == 0 {
+                    break;
+                }
+                body.extend_from_slice(&rbuf[..n]);
             }
-            body.extend_from_slice(&tmp[..n]);
         }
         body.truncate(expected);
     } else {
@@ -426,6 +491,21 @@ pub type WebRtcOfferHandler = Arc<
             SessionKeys,
         )
             -> Pin<Box<dyn Future<Output = Result<(String, String), TransportError>> + Send>>
+        + Send
+        + Sync,
+>;
+
+/// Accepted server-side TLS 1.3 PQC stream handed to streaming handlers.
+pub type ServerTlsStream = tokio_rustls::server::TlsStream<TcpStream>;
+
+/// Async handler invoked by `ControlServer` on `POST /api/file/stream`.
+pub type FileStreamHandler = Arc<
+    dyn Fn(
+            HttpHead,
+            Vec<u8>,
+            ServerTlsStream,
+            ActiveSession,
+        ) -> Pin<Box<dyn Future<Output = Result<(), TransportError>> + Send>>
         + Send
         + Sync,
 >;
@@ -577,6 +657,7 @@ struct SharedControlState {
     cert: Arc<PeerCertificate>,
     webrtc_offer_handler: RwLock<Option<WebRtcOfferHandler>>,
     file_handler: RwLock<Option<FileControlHandler>>,
+    file_stream_handler: RwLock<Option<FileStreamHandler>>,
     benchmark_handler: RwLock<Option<BenchmarkConfigHandler>>,
     bound_control_port: RwLock<u16>,
 }
@@ -608,6 +689,7 @@ impl PqcControlServer {
             cert,
             webrtc_offer_handler: RwLock::new(None),
             file_handler: RwLock::new(None),
+            file_stream_handler: RwLock::new(None),
             benchmark_handler: RwLock::new(None),
             bound_control_port: RwLock::new(bound_port),
         });
@@ -648,6 +730,10 @@ impl PqcControlServer {
 
     pub async fn set_file_handler(&self, handler: FileControlHandler) {
         *self.state.file_handler.write().await = Some(handler);
+    }
+
+    pub async fn set_file_stream_handler(&self, handler: FileStreamHandler) {
+        *self.state.file_stream_handler.write().await = Some(handler);
     }
 
     pub async fn set_benchmark_handler(&self, handler: BenchmarkConfigHandler) {
@@ -735,17 +821,54 @@ async fn handle_control_conn(
     peer_addr: SocketAddr,
     state: Arc<SharedControlState>,
 ) -> Result<(), TransportError> {
+    let _ = tcp.set_nodelay(true);
     let mut tls = tokio::time::timeout(CONTROL_IO_TIMEOUT, acceptor.accept(tcp))
         .await
         .map_err(|_| TransportError::Timeout("TLS 1.3 PQC accept timed out".into()))?
         .map_err(|e| TransportError::Tls(format!("TLS 1.3 PQC accept failed: {e}")))?;
 
-    let Some(req) = tokio::time::timeout(CONTROL_IO_TIMEOUT, read_http_request(&mut tls))
+    let Some((head, leftover)) = tokio::time::timeout(CONTROL_IO_TIMEOUT, read_http_head(&mut tls))
         .await
         .map_err(|_| TransportError::Timeout("control HTTP read timed out".into()))??
     else {
         return Ok(());
     };
+
+    let path = head.path.split('?').next().unwrap_or(head.path.as_str());
+    if head.method == "POST" && path == "/api/file/stream" {
+        let session = match head.header(SESSION_TOKEN_HEADER) {
+            Some(token) => state.sessions.get_by_token(token).await,
+            None => None,
+        };
+        let Some(session) = session.filter(|s| s.pqc_authenticated) else {
+            let resp = HttpResponse::error(
+                403,
+                "Forbidden",
+                "file stream requires a paired Zero-Trust PQC session",
+            );
+            let _ = tokio::time::timeout(CONTROL_IO_TIMEOUT, write_http_response(&mut tls, &resp))
+                .await;
+            let _ = tokio::time::timeout(Duration::from_secs(2), tls.shutdown()).await;
+            return Ok(());
+        };
+        let handler = state.file_stream_handler.read().await.clone();
+        let Some(handler) = handler else {
+            let resp = HttpResponse::error(
+                503,
+                "Service Unavailable",
+                "file stream receiver is not configured",
+            );
+            let _ = tokio::time::timeout(CONTROL_IO_TIMEOUT, write_http_response(&mut tls, &resp))
+                .await;
+            let _ = tokio::time::timeout(Duration::from_secs(2), tls.shutdown()).await;
+            return Ok(());
+        };
+        return handler(head, leftover, tls, session).await;
+    }
+
+    let req = tokio::time::timeout(CONTROL_IO_TIMEOUT, read_http_body(&mut tls, head, leftover))
+        .await
+        .map_err(|_| TransportError::Timeout("control HTTP body read timed out".into()))??;
 
     let resp = dispatch_control_request(req, peer_addr, &state).await;
     tokio::time::timeout(CONTROL_IO_TIMEOUT, write_http_response(&mut tls, &resp))
@@ -763,6 +886,7 @@ async fn dispatch_control_request(
     let path = req.path.split('?').next().unwrap_or(req.path.as_str());
 
     match (req.method.as_str(), path) {
+        ("GET", "/api/ping") => HttpResponse::new(200, "OK", Vec::new()),
         ("GET", "/api/info") => {
             let cfg = state.config.read().await.clone();
             let crypto = state.crypto.lock().await;
@@ -1201,6 +1325,7 @@ fn cipher_suite_label(cfg: &TransportConfig) -> &'static str {
 pub struct ControlClient {
     server_addr: SocketAddr,
     expected_cert_sha256: Option<[u8; 32]>,
+    tls_config: Arc<OnceLock<Arc<rustls::ClientConfig>>>,
 }
 
 impl ControlClient {
@@ -1208,11 +1333,40 @@ impl ControlClient {
         Self {
             server_addr,
             expected_cert_sha256,
+            tls_config: Arc::new(OnceLock::new()),
         }
     }
 
     pub fn server_addr(&self) -> SocketAddr {
         self.server_addr
+    }
+
+    fn client_config(&self) -> Result<Arc<rustls::ClientConfig>, TransportError> {
+        if let Some(cfg) = self.tls_config.get() {
+            return Ok(cfg.clone());
+        }
+        let cfg = build_pqc_client_config(self.expected_cert_sha256)?;
+        let _ = self.tls_config.set(cfg.clone());
+        Ok(cfg)
+    }
+
+    /// Opens a fresh `TCP_NODELAY` + TLS 1.3 PQC (`X25519MLKEM768`) stream using the cached `ClientConfig`.
+    pub async fn open_tls_stream(
+        &self,
+    ) -> Result<tokio_rustls::client::TlsStream<TcpStream>, TransportError> {
+        let client_cfg = self.client_config()?;
+        let connector = TlsConnector::from(client_cfg);
+        let tcp = tokio::time::timeout(CONTROL_IO_TIMEOUT, TcpStream::connect(self.server_addr))
+            .await
+            .map_err(|_| TransportError::Timeout("control TCP connect timed out".into()))??;
+        let _ = tcp.set_nodelay(true);
+        let server_name = ServerName::try_from("localhost")
+            .map_err(|e| TransportError::Tls(format!("invalid server name: {e}")))?;
+        let tls = tokio::time::timeout(CONTROL_IO_TIMEOUT, connector.connect(server_name, tcp))
+            .await
+            .map_err(|_| TransportError::Timeout("TLS 1.3 PQC connect timed out".into()))?
+            .map_err(|e| TransportError::Tls(format!("TLS 1.3 PQC connect failed: {e}")))?;
+        Ok(tls)
     }
 
     /// Sends an HTTP/1.1 request over a fresh TLS 1.3 PQC connection.
@@ -1223,18 +1377,7 @@ impl ControlClient {
         headers: &[(&str, &str)],
         body: &[u8],
     ) -> Result<HttpResponse, TransportError> {
-        let client_cfg = build_pqc_client_config(self.expected_cert_sha256)?;
-        let connector = TlsConnector::from(client_cfg);
-        let tcp = tokio::time::timeout(CONTROL_IO_TIMEOUT, TcpStream::connect(self.server_addr))
-            .await
-            .map_err(|_| TransportError::Timeout("control TCP connect timed out".into()))??;
-        let server_name = ServerName::try_from("localhost")
-            .map_err(|e| TransportError::Tls(format!("invalid server name: {e}")))?;
-        let mut tls = tokio::time::timeout(CONTROL_IO_TIMEOUT, connector.connect(server_name, tcp))
-            .await
-            .map_err(|_| TransportError::Timeout("TLS 1.3 PQC connect timed out".into()))?
-            .map_err(|e| TransportError::Tls(format!("TLS 1.3 PQC connect failed: {e}")))?;
-
+        let mut tls = self.open_tls_stream().await?;
         let host = self.server_addr.to_string();
         let resp = tokio::time::timeout(
             CONTROL_IO_TIMEOUT,
@@ -1244,6 +1387,19 @@ impl ControlClient {
         .map_err(|_| TransportError::Timeout("control HTTP request timed out".into()))??;
         let _ = tokio::time::timeout(Duration::from_secs(2), tls.shutdown()).await;
         Ok(resp)
+    }
+
+    /// Lightweight RTT / liveness ping (`GET /api/ping`, empty 200 OK).
+    pub async fn ping(&self) -> Result<(), TransportError> {
+        let resp = self.send_request("GET", "/api/ping", &[], &[]).await?;
+        if resp.status == 200 {
+            Ok(())
+        } else {
+            Err(TransportError::Protocol(format!(
+                "GET /api/ping failed with HTTP {}",
+                resp.status
+            )))
+        }
     }
 
     /// Fetches `/api/info` from the remote control server.
