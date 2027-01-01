@@ -29,6 +29,8 @@ OutputDir={#OutputDir}
 OutputBaseFilename=koestream-windows-x64-setup
 Compression=lzma2/ultra64
 SolidCompression=yes
+CloseApplications=yes
+RestartApplications=yes
 WizardStyle=modern
 
 [Languages]

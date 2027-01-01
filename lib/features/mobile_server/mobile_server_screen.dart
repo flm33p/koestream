@@ -5,6 +5,9 @@ import '../../core/bridge/mobile_controller.dart';
 import '../../core/i18n/app_localizations.dart';
 import '../../core/theme/koe_hairline_controls.dart';
 import '../../core/theme/koestream_theme.dart';
+import '../../core/updater/update_banner.dart';
+import '../../core/updater/update_controller.dart';
+import '../../core/version/app_version.dart';
 import '../file_share/file_share_screen.dart';
 import '../file_share/transfer_progress_banner.dart';
 import 'native_qr_scanner_page.dart';
@@ -738,6 +741,42 @@ class _MobileServerScreenState extends State<MobileServerScreen>
                     value: ctrl.confirmIncomingTransfers,
                     onChanged: ctrl.setConfirmIncomingTransfers,
                   ),
+                  KoeHairlineSwitch(
+                    key: const Key('mobile_auto_check_updates_switch'),
+                    title: i18n.tr('settings_auto_check_updates'),
+                    subtitle: i18n.tr('settings_auto_check_updates_desc'),
+                    value: ctrl.updateController.autoCheckEnabled,
+                    onChanged: ctrl.updateController.setAutoCheckEnabled,
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        OutlinedButton.icon(
+                          onPressed: ctrl.updateController.state ==
+                                  UpdateCheckState.checking
+                              ? null
+                              : () => ctrl.updateController.checkNow(),
+                          icon: const Icon(
+                            Icons.system_update_outlined,
+                            size: 15,
+                          ),
+                          label: Text(i18n.tr('settings_check_updates')),
+                        ),
+                        Text(
+                          'v$kKoeStreamAppVersion',
+                          style: KoeStreamTheme.mono(
+                            context: context,
+                            fontSize: 11,
+                            color: colors.textAsh,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                   const SizedBox(height: 14),
 
                   // Collapsible Advanced Accordion (100% of options preserved)
@@ -1021,6 +1060,12 @@ class _MobileServerScreenState extends State<MobileServerScreen>
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
+                              child: UpdateBanner(
+                                controller: ctrl.updateController,
+                              ),
+                            ),
                             // Minimal Connection Status Header (no IP/URI, no E2EE text)
                             Padding(
                               padding:

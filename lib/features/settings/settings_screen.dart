@@ -4,6 +4,8 @@ import '../../core/bridge/desktop_controller.dart';
 import '../../core/i18n/app_localizations.dart';
 import '../../core/theme/koe_hairline_controls.dart';
 import '../../core/theme/koestream_theme.dart';
+import '../../core/updater/update_controller.dart';
+import '../../core/version/app_version.dart';
 import 'shortcuts_editor.dart';
 import 'virtual_drivers_section.dart';
 
@@ -138,6 +140,110 @@ class SettingsScreen extends StatelessWidget {
                 onOpenVbCable: controller.openVbCableDownloadPage,
                 onInstallVoiceMeeterWinget:
                     controller.launchVoiceMeeterWingetInstall,
+              ),
+              const SizedBox(height: 22),
+              KoeSectionHeader(title: i18n.tr('settings_updates_section')),
+              ListenableBuilder(
+                listenable: controller.updateController,
+                builder: (context, _) {
+                  final upd = controller.updateController;
+                  String? statusText;
+                  Color statusColor = colors.textMuted;
+                  switch (upd.state) {
+                    case UpdateCheckState.checking:
+                      statusText = i18n.tr('update_checking_label');
+                    case UpdateCheckState.upToDate:
+                      statusText = i18n.tr(
+                        'settings_up_to_date',
+                        params: {'version': 'v$kKoeStreamAppVersion'},
+                      );
+                      statusColor = colors.pulseGreen;
+                    case UpdateCheckState.available:
+                      statusText = i18n.tr(
+                        'update_available_notice',
+                        params: {'ver': upd.availableRelease?.version ?? ''},
+                      );
+                      statusColor = colors.pulseGreen;
+                    case UpdateCheckState.downloading:
+                      statusText = i18n.tr(
+                        'update_downloading_ver',
+                        params: {'ver': upd.availableRelease?.version ?? ''},
+                      );
+                    case UpdateCheckState.verifying:
+                      statusText = i18n.tr('update_verifying_sha256');
+                    case UpdateCheckState.readyToInstall:
+                      statusText = i18n.tr(
+                        'update_ready_notice',
+                        params: {'ver': upd.availableRelease?.version ?? ''},
+                      );
+                      statusColor = colors.pulseGreen;
+                    case UpdateCheckState.permissionRequired:
+                      statusText = i18n.tr('update_android_perm_hint');
+                    case UpdateCheckState.error:
+                      statusText = upd.errorCode == 'sha256_mismatch'
+                          ? i18n.tr('update_error_sha256')
+                          : i18n.tr('update_error_generic');
+                      statusColor = colors.coralRed;
+                    case UpdateCheckState.idle:
+                      statusText = null;
+                  }
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      KoeHairlineSwitch(
+                        key: const Key('auto_check_updates_switch'),
+                        title: i18n.tr('settings_auto_check_updates'),
+                        subtitle: i18n.tr('settings_auto_check_updates_desc'),
+                        value: upd.autoCheckEnabled,
+                        onChanged: upd.setAutoCheckEnabled,
+                      ),
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 10,
+                        runSpacing: 8,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          OutlinedButton.icon(
+                            key: const Key('check_updates_btn'),
+                            onPressed: upd.state == UpdateCheckState.checking
+                                ? null
+                                : () => upd.checkNow(),
+                            icon: const Icon(
+                              Icons.system_update_outlined,
+                              size: 15,
+                            ),
+                            label: Text(i18n.tr('settings_check_updates')),
+                          ),
+                          if (upd.state == UpdateCheckState.available ||
+                              upd.state == UpdateCheckState.permissionRequired)
+                            FilledButton(
+                              onPressed: upd.downloadAndInstall,
+                              child: Text(
+                                upd.state == UpdateCheckState.permissionRequired
+                                    ? i18n.tr('update_retry_install_btn')
+                                    : i18n.tr('update_now_btn'),
+                              ),
+                            ),
+                          Text(
+                            'v$kKoeStreamAppVersion',
+                            style: KoeStreamTheme.mono(
+                              context: context,
+                              fontSize: 11,
+                              color: colors.textAsh,
+                            ),
+                          ),
+                        ],
+                      ),
+                      if (statusText != null) ...[
+                        const SizedBox(height: 6),
+                        Text(
+                          statusText,
+                          style: TextStyle(color: statusColor, fontSize: 12),
+                        ),
+                      ],
+                    ],
+                  );
+                },
               ),
               const SizedBox(height: 22),
               Divider(color: colors.border, height: 1),

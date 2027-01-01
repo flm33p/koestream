@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import '../../features/settings/shortcuts_editor.dart';
+import '../updater/update_controller.dart';
 import 'koestream_client.dart';
 
 /// Single scenario specification for the automated real-device benchmark suite.
@@ -85,6 +86,9 @@ class DesktopController extends ChangeNotifier {
   bool _virtualMicGuideShownThisSession = false;
   int _firstConnectGuideSeq = 0;
   bool _isConnecting = false;
+  late final UpdateController updateController = UpdateController(
+    onPersist: (_, __) => unawaited(_saveSettings()),
+  );
   int _selectedTabIndex = 0;
 
   // Video transforms
@@ -317,6 +321,7 @@ class DesktopController extends ChangeNotifier {
         notifyListeners();
       }));
       _initialized = true;
+      updateController.maybeAutoCheck();
       notifyListeners();
     } catch (e) {
       _lastError = e.toString();
@@ -1394,6 +1399,10 @@ if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
           map['confirmIncomingTransfers'] as bool? ?? _confirmIncomingTransfers;
       _dismissedVirtualMicGuide =
           map['dismissedVirtualMicGuide'] as bool? ?? _dismissedVirtualMicGuide;
+      updateController.hydratePreferences(
+        autoCheckEnabled: map['autoCheckUpdates'] as bool?,
+        lastCheckIso: map['lastUpdateCheckIso']?.toString(),
+      );
       _requirePqcOverUsb =
           map['requirePqcOverUsb'] as bool? ?? _requirePqcOverUsb;
       _audioGainPct =
@@ -1425,6 +1434,8 @@ if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
         'vcamKeepAlive': _vcamKeepAlive,
         'confirmIncomingTransfers': _confirmIncomingTransfers,
         'dismissedVirtualMicGuide': _dismissedVirtualMicGuide,
+        'autoCheckUpdates': updateController.autoCheckEnabled,
+        'lastUpdateCheckIso': updateController.lastCheckAt?.toIso8601String(),
         'requirePqcOverUsb': _requirePqcOverUsb,
         'audioGainPct': _audioGainPct,
         'selectedAudioOutputId': _selectedAudioOutputId,
@@ -1595,6 +1606,7 @@ if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
   void dispose() {
     _reconnectTimer?.cancel();
     _cancelBenchmark();
+    updateController.dispose();
     for (final s in _subs) {
       s.cancel();
     }

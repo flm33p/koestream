@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import '../i18n/app_localizations.dart';
+import '../updater/update_controller.dart';
 import 'koestream_client.dart';
 
 /// ChangeNotifier controller backing the Android Mobile Server UI.
@@ -45,6 +46,9 @@ class MobileController extends ChangeNotifier {
   FfiClipboardNotice? _lastClipboardNotice;
   int _clipboardNoticeSeq = 0;
   FfiStreamTelemetry? _telemetry;
+  late final UpdateController updateController = UpdateController(
+    onPersist: (_, __) => unawaited(_saveSettings()),
+  );
 
   final List<StreamSubscription<dynamic>> _subs = [];
 
@@ -196,6 +200,7 @@ class MobileController extends ChangeNotifier {
       _initialized = true;
       await _loadCustomPresets();
       await _loadSupportedVideoCodecs();
+      updateController.maybeAutoCheck();
       notifyListeners();
     } catch (e) {
       _lastError = e.toString();
@@ -594,6 +599,10 @@ class MobileController extends ChangeNotifier {
       if (map is! Map<String, dynamic>) return;
       _confirmIncomingTransfers =
           map['confirmIncomingTransfers'] as bool? ?? _confirmIncomingTransfers;
+      updateController.hydratePreferences(
+        autoCheckEnabled: map['autoCheckUpdates'] as bool?,
+        lastCheckIso: map['lastUpdateCheckIso']?.toString(),
+      );
       final presetIdx = (map['activePreset'] as num?)?.toInt();
       if (presetIdx != null &&
           presetIdx >= 0 &&
@@ -707,6 +716,8 @@ class MobileController extends ChangeNotifier {
       await file.parent.create(recursive: true);
       final encoded = json.encode({
         'confirmIncomingTransfers': _confirmIncomingTransfers,
+        'autoCheckUpdates': updateController.autoCheckEnabled,
+        'lastUpdateCheckIso': updateController.lastCheckAt?.toIso8601String(),
         'activePreset': _activePreset.index,
         'activeCustomPresetId': _activeCustomPresetId,
         'config': {
@@ -781,6 +792,7 @@ class MobileController extends ChangeNotifier {
   void dispose() {
     _keyframeRetryTimer?.cancel();
     _keyframeRetryTimer = null;
+    updateController.dispose();
     for (final s in _subs) {
       s.cancel();
     }

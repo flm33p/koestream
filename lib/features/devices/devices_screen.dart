@@ -6,6 +6,7 @@ import '../../core/bridge/koestream_client.dart';
 import '../../core/i18n/app_localizations.dart';
 import '../../core/theme/koe_hairline_controls.dart';
 import '../../core/theme/koestream_theme.dart';
+import '../../core/updater/update_banner.dart';
 import '../settings/virtual_mic_guide_dialog.dart';
 import 'discovered_device_tile.dart';
 import 'manual_connect_dialog.dart';
@@ -112,6 +113,7 @@ class DevicesScreen extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              UpdateBanner(controller: controller.updateController),
               Wrap(
                 spacing: 8,
                 runSpacing: 8,
