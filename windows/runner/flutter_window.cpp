@@ -1,6 +1,7 @@
 #include "flutter_window.h"
 
 #include <optional>
+#include <atomic>
 #include <mutex>
 #include <string>
 #include <vector>
@@ -16,6 +17,9 @@ std::string g_pending_dropped_files_utf8;
 WNDPROC g_orig_child_wndproc = nullptr;
 UINT g_restore_window_msg = ::RegisterWindowMessageW(kRestoreWindowMessageName);
 HWND g_main_hwnd = nullptr;
+constexpr int kDictationHotkeyId = 0x4B53;
+std::atomic<int32_t> g_dictation_hotkey_presses{0};
+bool g_dictation_hotkey_registered = false;
 
 bool QueryPrimaryWorkAreaLogical(int32_t* out_w, int32_t* out_h) {
   HMONITOR monitor = g_main_hwnd != nullptr
@@ -111,6 +115,75 @@ extern "C" __declspec(dllexport) int32_t koestream_get_work_area_height() {
   return QueryPrimaryWorkAreaLogical(&w, &h) ? h : 0;
 }
 
+extern "C" __declspec(dllexport) int32_t koestream_register_dictation_hotkey(
+    uint32_t modifiers, uint32_t vk) {
+  if (g_main_hwnd == nullptr) return 0;
+  if (g_dictation_hotkey_registered) {
+    ::UnregisterHotKey(g_main_hwnd, kDictationHotkeyId);
+    g_dictation_hotkey_registered = false;
+  }
+  if (::RegisterHotKey(g_main_hwnd, kDictationHotkeyId,
+                       modifiers | MOD_NOREPEAT, vk)) {
+    g_dictation_hotkey_registered = true;
+    return 1;
+  }
+  return 0;
+}
+
+extern "C" __declspec(dllexport) void koestream_unregister_dictation_hotkey() {
+  if (g_dictation_hotkey_registered && g_main_hwnd != nullptr) {
+    ::UnregisterHotKey(g_main_hwnd, kDictationHotkeyId);
+  }
+  g_dictation_hotkey_registered = false;
+}
+
+extern "C" __declspec(dllexport) int32_t koestream_take_dictation_hotkey_presses() {
+  return g_dictation_hotkey_presses.exchange(0);
+}
+
+extern "C" __declspec(dllexport) int32_t koestream_is_foreground_window() {
+  return (g_main_hwnd != nullptr && ::GetForegroundWindow() == g_main_hwnd) ? 1 : 0;
+}
+
+extern "C" __declspec(dllexport) int32_t koestream_inject_unicode_text(
+    const uint8_t* utf8, int32_t len) {
+  if (utf8 == nullptr || len <= 0) return 0;
+  int wide_len = ::MultiByteToWideChar(
+      CP_UTF8, 0, reinterpret_cast<const char*>(utf8), len, nullptr, 0);
+  if (wide_len <= 0) return -1;
+  std::wstring wide(wide_len, L'\0');
+  ::MultiByteToWideChar(
+      CP_UTF8, 0, reinterpret_cast<const char*>(utf8), len, &wide[0], wide_len);
+
+  std::vector<INPUT> inputs;
+  inputs.reserve(wide.size() * 2);
+  for (wchar_t ch : wide) {
+    if (ch == L'\r') continue;
+    if (ch == L'\n') {
+      INPUT down = {};
+      down.type = INPUT_KEYBOARD;
+      down.ki.wVk = VK_RETURN;
+      INPUT up = down;
+      up.ki.dwFlags = KEYEVENTF_KEYUP;
+      inputs.push_back(down);
+      inputs.push_back(up);
+    } else {
+      INPUT down = {};
+      down.type = INPUT_KEYBOARD;
+      down.ki.wScan = ch;
+      down.ki.dwFlags = KEYEVENTF_UNICODE;
+      INPUT up = down;
+      up.ki.dwFlags = KEYEVENTF_UNICODE | KEYEVENTF_KEYUP;
+      inputs.push_back(down);
+      inputs.push_back(up);
+    }
+  }
+  if (inputs.empty()) return 0;
+  UINT sent = ::SendInput(static_cast<UINT>(inputs.size()), inputs.data(),
+                          sizeof(INPUT));
+  return static_cast<int32_t>(sent);
+}
+
 FlutterWindow::FlutterWindow(const flutter::DartProject& project)
     : project_(project) {}
 
@@ -157,6 +230,10 @@ bool FlutterWindow::OnCreate() {
 }
 
 void FlutterWindow::OnDestroy() {
+  if (g_dictation_hotkey_registered && g_main_hwnd != nullptr) {
+    ::UnregisterHotKey(g_main_hwnd, kDictationHotkeyId);
+    g_dictation_hotkey_registered = false;
+  }
   g_main_hwnd = nullptr;
   if (flutter_controller_) {
     flutter_controller_ = nullptr;
@@ -177,6 +254,11 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
       ::ShowWindow(hwnd, SW_RESTORE);
     }
     ::SetForegroundWindow(hwnd);
+    return 0;
+  }
+
+  if (message == WM_HOTKEY && static_cast<int>(wparam) == kDictationHotkeyId) {
+    g_dictation_hotkey_presses.fetch_add(1);
     return 0;
   }
 

@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import '../../features/settings/shortcuts_editor.dart';
+import '../stt/dictation_controller.dart';
 import '../updater/update_controller.dart';
 import 'koestream_client.dart';
 
@@ -88,6 +89,10 @@ class DesktopController extends ChangeNotifier {
   bool _isConnecting = false;
   late final UpdateController updateController = UpdateController(
     onPersist: (_, __) => unawaited(_saveSettings()),
+  );
+  late final DictationController dictationController = DictationController(
+    backend: backend,
+    onPersist: () => unawaited(_saveSettings()),
   );
   int _selectedTabIndex = 0;
 
@@ -322,6 +327,7 @@ class DesktopController extends ChangeNotifier {
       }));
       _initialized = true;
       updateController.maybeAutoCheck();
+      unawaited(dictationController.initialize());
       notifyListeners();
     } catch (e) {
       _lastError = e.toString();
@@ -1403,6 +1409,11 @@ if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
         autoCheckEnabled: map['autoCheckUpdates'] as bool?,
         lastCheckIso: map['lastUpdateCheckIso']?.toString(),
       );
+      dictationController.hydratePreferences(
+        modelId: map['sttModelId']?.toString(),
+        typeIntoActiveWindow: map['sttTypeIntoActiveWindow'] as bool?,
+        globalHotkeyEnabled: map['sttGlobalHotkeyEnabled'] as bool?,
+      );
       _requirePqcOverUsb =
           map['requirePqcOverUsb'] as bool? ?? _requirePqcOverUsb;
       _audioGainPct =
@@ -1436,6 +1447,9 @@ if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
         'dismissedVirtualMicGuide': _dismissedVirtualMicGuide,
         'autoCheckUpdates': updateController.autoCheckEnabled,
         'lastUpdateCheckIso': updateController.lastCheckAt?.toIso8601String(),
+        'sttModelId': dictationController.selectedModelId,
+        'sttTypeIntoActiveWindow': dictationController.typeIntoActiveWindow,
+        'sttGlobalHotkeyEnabled': dictationController.globalHotkeyEnabled,
         'requirePqcOverUsb': _requirePqcOverUsb,
         'audioGainPct': _audioGainPct,
         'selectedAudioOutputId': _selectedAudioOutputId,
@@ -1607,6 +1621,7 @@ if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
     _reconnectTimer?.cancel();
     _cancelBenchmark();
     updateController.dispose();
+    dictationController.dispose();
     for (final s in _subs) {
       s.cancel();
     }

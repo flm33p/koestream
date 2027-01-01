@@ -44,17 +44,21 @@ class _DesktopShellState extends State<DesktopShell> {
   ListenerId? _audioMenuListenerId;
   MenuItem? _videoMenuItem;
   ListenerId? _videoMenuListenerId;
+  MenuItem? _dictationMenuItem;
+  ListenerId? _dictationMenuListenerId;
   MenuItem? _exitMenuItem;
   ListenerId? _exitMenuListenerId;
   bool _allowClose = false;
   bool? _lastTrayAudioMuted;
   bool? _lastTrayFreezeVideo;
+  bool? _lastTrayDictationListening;
   String? _lastTrayLocale;
   int _lastClipboardSeq = 0;
   int _lastCompletedTransferSeq = 0;
   int _lastVirtualMicGuideSeq = 0;
   String? _promptedTransferId;
   Timer? _dropPollTimer;
+  Timer? _hotkeyPollTimer;
   Timer? _windowBoundsTimer;
   ffi.Pointer<ffi.Uint8> Function()? _getDroppedPtr;
   int Function()? _getDroppedLen;
@@ -70,12 +74,17 @@ class _DesktopShellState extends State<DesktopShell> {
     super.initState();
     HardwareKeyboard.instance.addHandler(_handleKeyEvent);
     widget.controller.addListener(_onControllerStateChanged);
+    widget.controller.dictationController.addListener(_onControllerStateChanged);
     widget.prefsController.addListener(_onControllerStateChanged);
     widget.controller.initialize();
     if (_isDesktopHost) {
       _initWindowAndTray();
       if (Platform.isWindows) {
         _initWin32DropPoller();
+        _hotkeyPollTimer = Timer.periodic(
+          const Duration(milliseconds: 120),
+          (_) => widget.controller.dictationController.pollGlobalHotkey(),
+        );
       }
     }
   }
@@ -287,16 +296,19 @@ class _DesktopShellState extends State<DesktopShell> {
     final i18n = AppLocalizations.of(context);
     final muted = widget.controller.audioMuted;
     final frozen = widget.controller.freezeVideo;
+    final dictating = widget.controller.dictationController.isListening;
     final lang = i18n.locale.languageCode;
 
     if (_lastTrayAudioMuted == muted &&
         _lastTrayFreezeVideo == frozen &&
+        _lastTrayDictationListening == dictating &&
         _lastTrayLocale == lang) {
       return;
     }
 
     _lastTrayAudioMuted = muted;
     _lastTrayFreezeVideo = frozen;
+    _lastTrayDictationListening = dictating;
     _lastTrayLocale = lang;
 
     try {
@@ -305,6 +317,9 @@ class _DesktopShellState extends State<DesktopShell> {
           i18n.tr(muted ? 'tray_unmute_audio' : 'tray_mute_audio');
       _videoMenuItem?.label =
           i18n.tr(frozen ? 'tray_show_video' : 'tray_hide_video');
+      _dictationMenuItem?.label = i18n.tr(
+        dictating ? 'tray_stop_dictation' : 'tray_start_dictation',
+      );
       _exitMenuItem?.label = i18n.tr('tray_quit');
       trayIcon.setContextMenu(menu);
     } catch (_) {}
@@ -358,6 +373,12 @@ class _DesktopShellState extends State<DesktopShell> {
       _videoMenuListenerId = null;
     }
     _videoMenuItem = null;
+    final dictItem = _dictationMenuItem;
+    if (dictItem != null && _dictationMenuListenerId != null) {
+      dictItem.removeListener(_dictationMenuListenerId!);
+      _dictationMenuListenerId = null;
+    }
+    _dictationMenuItem = null;
     final exitItem = _exitMenuItem;
     if (exitItem != null && _exitMenuListenerId != null) {
       exitItem.removeListener(_exitMenuListenerId!);
@@ -463,6 +484,20 @@ class _DesktopShellState extends State<DesktopShell> {
           menu.addItem(videoItem);
         }
 
+        final dictItem = MenuItem.createWithLabelAndType(
+          'Start Dictation',
+          MenuItemType.normal,
+        );
+        if (dictItem != null) {
+          _dictationMenuItem = dictItem;
+          _dictationMenuListenerId = dictItem.addListener((event) {
+            if (event is MenuItemClickedEvent) {
+              unawaited(widget.controller.dictationController.toggleListening());
+            }
+          });
+          menu.addItem(dictItem);
+        }
+
         menu.addSeparator();
 
         final exitItem = MenuItem.createWithLabelAndType(
@@ -494,6 +529,13 @@ class _DesktopShellState extends State<DesktopShell> {
   }
 
   bool _handleKeyEvent(KeyEvent event) {
+    if (event is KeyDownEvent &&
+        event.logicalKey == LogicalKeyboardKey.keyD &&
+        HardwareKeyboard.instance.isControlPressed &&
+        HardwareKeyboard.instance.isAltPressed) {
+      unawaited(widget.controller.dictationController.toggleListening());
+      return true;
+    }
     if (widget.controller.muteShortcut.matches(event)) {
       widget.controller.toggleMuteAudio();
       return true;
@@ -508,9 +550,12 @@ class _DesktopShellState extends State<DesktopShell> {
   @override
   void dispose() {
     _windowBoundsTimer?.cancel();
+    _hotkeyPollTimer?.cancel();
     _dropPollTimer?.cancel();
     HardwareKeyboard.instance.removeHandler(_handleKeyEvent);
     widget.controller.removeListener(_onControllerStateChanged);
+    widget.controller.dictationController
+        .removeListener(_onControllerStateChanged);
     widget.prefsController.removeListener(_onControllerStateChanged);
     if (_isDesktopHost) {
       final window = _window;

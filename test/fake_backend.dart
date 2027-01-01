@@ -9,6 +9,12 @@ class FakeKoeStreamBackend implements KoeStreamBackend {
   bool confirmIncomingTransfers = true;
   bool requirePairingUntilPaired = false;
   PeerVersionStatus? peerVersionStatus;
+  bool sttModelLoaded = false;
+  bool sttListening = false;
+  bool sttBusy = false;
+  String? sttLoadError;
+  String? sttLastError;
+  final List<String> sttTranscriptQueue = [];
   FfiStreamConfig? lastServerConfig;
   String? lastConnectedUri;
 
@@ -246,6 +252,58 @@ class FakeKoeStreamBackend implements KoeStreamBackend {
 
   @override
   PeerVersionStatus? getPeerVersionStatus() => peerVersionStatus;
+
+  @override
+  Future<String?> loadSttModel({
+    required String engineKind,
+    required String ortLibraryPath,
+    required String modelDir,
+    int threads = 4,
+  }) async {
+    if (sttLoadError != null) {
+      sttLastError = sttLoadError;
+      return sttLoadError;
+    }
+    sttModelLoaded = true;
+    return null;
+  }
+
+  @override
+  Future<void> unloadSttModel() async {
+    sttListening = false;
+    sttModelLoaded = false;
+  }
+
+  @override
+  Future<bool> setSttListening({required bool enabled}) async {
+    if (enabled && !sttModelLoaded) return false;
+    sttListening = enabled;
+    return true;
+  }
+
+  @override
+  int getSttStateBits() {
+    var bits = 0;
+    if (sttModelLoaded) bits |= 1 << 0;
+    if (sttListening) bits |= 1 << 1;
+    if (sttBusy) bits |= 1 << 2;
+    if (sttTranscriptQueue.isNotEmpty) bits |= 1 << 3;
+    if (sttLastError != null) bits |= 1 << 4;
+    return bits;
+  }
+
+  @override
+  String? takeSttTranscript() {
+    if (sttTranscriptQueue.isEmpty) return null;
+    return sttTranscriptQueue.removeAt(0);
+  }
+
+  @override
+  String? getSttLastError() {
+    final e = sttLastError;
+    sttLastError = null;
+    return e;
+  }
 
   @override
   Stream<FfiStreamTelemetry> subscribeTelemetry() => _telemetryCtrl.stream;

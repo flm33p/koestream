@@ -7,6 +7,7 @@ import '../../core/theme/koestream_theme.dart';
 import 'audio_vu_controls.dart';
 import 'benchmark_suite_dialog.dart';
 import 'live_preview_surface.dart';
+import 'local_dictation_panel.dart';
 
 /// Desktop A/V Test Monitor tab with VCam/Audio status strip and quick Disconnect.
 class AvMonitorScreen extends StatelessWidget {
@@ -206,6 +207,11 @@ class AvMonitorScreen extends StatelessWidget {
                     controller.launchVoiceMeeterWingetInstall,
                 onOpenSoundSettings: controller.openWindowsSoundSettings,
                 showWinHDictationTip: !kIsWeb && Platform.isWindows,
+              ),
+              const SizedBox(height: 20),
+              LocalDictationPanel(
+                controller: controller.dictationController,
+                isConnected: controller.isConnected,
               ),
             ],
           ),

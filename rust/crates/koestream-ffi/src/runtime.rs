@@ -231,6 +231,8 @@ pub struct KoeStreamRuntime {
     transfer_tx: broadcast::Sender<Option<FfiTransferProgress>>,
     clipboard_tx: broadcast::Sender<FfiClipboardNotice>,
     file_receiver: RwLock<Option<Arc<FileTransferReceiver>>>,
+    #[cfg(any(target_os = "windows", target_os = "linux"))]
+    dictation: Arc<crate::stt::DictationManager>,
 }
 
 static GLOBAL_RUNTIME: OnceLock<Arc<KoeStreamRuntime>> = OnceLock::new();
@@ -312,6 +314,8 @@ pub fn runtime() -> Arc<KoeStreamRuntime> {
                 transfer_tx,
                 clipboard_tx,
                 file_receiver: RwLock::new(None),
+                #[cfg(any(target_os = "windows", target_os = "linux"))]
+                dictation: Arc::new(crate::stt::DictationManager::new()),
             })
         })
         .clone()
@@ -1392,6 +1396,79 @@ impl KoeStreamRuntime {
         self.selected_audio_output_idx.store(idx, Ordering::Relaxed);
     }
 
+    pub fn load_stt_model(
+        &self,
+        engine_kind: &str,
+        ort_lib_path: &str,
+        model_dir: &str,
+        threads: usize,
+    ) -> Result<(), String> {
+        #[cfg(any(target_os = "windows", target_os = "linux"))]
+        {
+            self.dictation.load_model(
+                engine_kind,
+                PathBuf::from(ort_lib_path),
+                PathBuf::from(model_dir),
+                threads,
+            )
+        }
+        #[cfg(not(any(target_os = "windows", target_os = "linux")))]
+        {
+            let _ = (engine_kind, ort_lib_path, model_dir, threads);
+            Err("local dictation is only supported on desktop platforms".to_string())
+        }
+    }
+
+    pub fn unload_stt_model(&self) {
+        #[cfg(any(target_os = "windows", target_os = "linux"))]
+        self.dictation.unload_model();
+    }
+
+    pub fn set_stt_listening(&self, enabled: bool) -> Result<(), String> {
+        #[cfg(any(target_os = "windows", target_os = "linux"))]
+        {
+            self.dictation.set_listening(enabled)
+        }
+        #[cfg(not(any(target_os = "windows", target_os = "linux")))]
+        {
+            let _ = enabled;
+            Err("local dictation is only supported on desktop platforms".to_string())
+        }
+    }
+
+    pub fn stt_state_bits(&self) -> u32 {
+        #[cfg(any(target_os = "windows", target_os = "linux"))]
+        {
+            self.dictation.state_bits()
+        }
+        #[cfg(not(any(target_os = "windows", target_os = "linux")))]
+        {
+            0
+        }
+    }
+
+    pub fn take_stt_transcript(&self) -> Option<String> {
+        #[cfg(any(target_os = "windows", target_os = "linux"))]
+        {
+            self.dictation.take_transcript()
+        }
+        #[cfg(not(any(target_os = "windows", target_os = "linux")))]
+        {
+            None
+        }
+    }
+
+    pub fn stt_last_error(&self) -> Option<String> {
+        #[cfg(any(target_os = "windows", target_os = "linux"))]
+        {
+            self.dictation.last_error()
+        }
+        #[cfg(not(any(target_os = "windows", target_os = "linux")))]
+        {
+            None
+        }
+    }
+
     /// Returns a packed 64-bit status of the connected peer's app version and capabilities.
     /// Returns `0` when no peer is connected.
     pub fn peer_version_status_packed(&self) -> u64 {
@@ -1815,6 +1892,8 @@ impl KoeStreamRuntime {
         let received_video_frames = self.received_video_frames.clone();
         let connected_peer = self.connected_peer.clone();
         let client_transport = self.client_transport.clone();
+        #[cfg(any(target_os = "windows", target_os = "linux"))]
+        let dictation = self.dictation.clone();
 
         self.tokio_rt.spawn(async move {
             let mut opus_dec: Option<OpusDecoderWrapper> = None;
@@ -2012,6 +2091,13 @@ impl KoeStreamRuntime {
                                 let _ = &audio_monitor_enabled;
                                 let _ = &selected_audio_output_idx;
                             }
+                            #[cfg(any(target_os = "windows", target_os = "linux"))]
+                            dictation.push_phone_audio(
+                                &pcm,
+                                frame.sample_rate,
+                                frame.channels,
+                                gain,
+                            );
                             let rms = (compute_vu_rms(&pcm) * gain).clamp(0.0, 1.0);
                             audio_vu_bits.store(rms.to_bits(), Ordering::Relaxed);
                         }

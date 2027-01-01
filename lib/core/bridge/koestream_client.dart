@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:ffi' as ffi;
 import 'dart:io';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
@@ -213,6 +214,18 @@ abstract class KoeStreamBackend {
   ({int width, int height, int fps})? takeRemoteCaptureConfig();
   PeerVersionStatus? getPeerVersionStatus();
 
+  Future<String?> loadSttModel({
+    required String engineKind,
+    required String ortLibraryPath,
+    required String modelDir,
+    int threads = 4,
+  });
+  Future<void> unloadSttModel();
+  Future<bool> setSttListening({required bool enabled});
+  int getSttStateBits();
+  String? takeSttTranscript();
+  String? getSttLastError();
+
   Stream<FfiStreamTelemetry> subscribeTelemetry();
   Stream<FfiPreviewFrame> subscribePreviewFrames();
   Stream<List<FfiDiscoveredDevice>> subscribeDiscoveredDevices();
@@ -230,6 +243,20 @@ class RustKoeStreamBackend implements KoeStreamBackend {
       _remoteBenchCfgFn;
   int Function()? _takeRemoteCapCfgFn;
   int Function()? _getPeerVersionStatusFn;
+  int Function(
+    ffi.Pointer<ffi.Uint8>,
+    int,
+    ffi.Pointer<ffi.Uint8>,
+    int,
+    ffi.Pointer<ffi.Uint8>,
+    int,
+    int,
+  )? _sttLoadModelFn;
+  void Function()? _sttUnloadModelFn;
+  int Function(int)? _sttSetListeningFn;
+  int Function()? _sttStateBitsFn;
+  int Function(ffi.Pointer<ffi.Uint8>, int)? _sttTakeTranscriptFn;
+  int Function(ffi.Pointer<ffi.Uint8>, int)? _sttTakeLastErrorFn;
 
   String? _resolveLibraryPath() {
     if (Platform.isWindows) {
@@ -320,6 +347,46 @@ class RustKoeStreamBackend implements KoeStreamBackend {
       _getPeerVersionStatusFn =
           dylib.lookupFunction<ffi.Uint64 Function(), int Function()>(
         'koestream_get_peer_version_status',
+      );
+      _sttLoadModelFn = dylib.lookupFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<ffi.Uint8>,
+            ffi.Int32,
+            ffi.Pointer<ffi.Uint8>,
+            ffi.Int32,
+            ffi.Pointer<ffi.Uint8>,
+            ffi.Int32,
+            ffi.Uint32,
+          ),
+          int Function(
+            ffi.Pointer<ffi.Uint8>,
+            int,
+            ffi.Pointer<ffi.Uint8>,
+            int,
+            ffi.Pointer<ffi.Uint8>,
+            int,
+            int,
+          )>('koestream_stt_load_model');
+      _sttUnloadModelFn =
+          dylib.lookupFunction<ffi.Void Function(), void Function()>(
+        'koestream_stt_unload_model',
+      );
+      _sttSetListeningFn = dylib.lookupFunction<
+          ffi.Int32 Function(ffi.Uint8),
+          int Function(int)>('koestream_stt_set_listening');
+      _sttStateBitsFn =
+          dylib.lookupFunction<ffi.Uint32 Function(), int Function()>(
+        'koestream_stt_state_bits',
+      );
+      _sttTakeTranscriptFn = dylib.lookupFunction<
+          ffi.Int32 Function(ffi.Pointer<ffi.Uint8>, ffi.Int32),
+          int Function(ffi.Pointer<ffi.Uint8>, int)>(
+        'koestream_stt_take_transcript',
+      );
+      _sttTakeLastErrorFn = dylib.lookupFunction<
+          ffi.Int32 Function(ffi.Pointer<ffi.Uint8>, ffi.Int32),
+          int Function(ffi.Pointer<ffi.Uint8>, int)>(
+        'koestream_stt_take_last_error',
       );
     } catch (_) {}
     _initialized = true;
@@ -473,6 +540,156 @@ class RustKoeStreamBackend implements KoeStreamBackend {
     if (fn == null) return null;
     return PeerVersionStatus.fromPacked(fn());
   }
+
+  ffi.Pointer<ffi.Uint8>? _allocNativeBuf(int size) {
+    if (size <= 0) return null;
+    try {
+      if (Platform.isWindows) {
+        final kernel = ffi.DynamicLibrary.open('kernel32.dll');
+        final heap = kernel
+            .lookupFunction<ffi.Pointer<ffi.Void> Function(),
+                ffi.Pointer<ffi.Void> Function()>('GetProcessHeap')();
+        final alloc = kernel.lookupFunction<
+            ffi.Pointer<ffi.Uint8> Function(
+              ffi.Pointer<ffi.Void>,
+              ffi.Uint32,
+              ffi.IntPtr,
+            ),
+            ffi.Pointer<ffi.Uint8> Function(
+              ffi.Pointer<ffi.Void>,
+              int,
+              int,
+            )>('HeapAlloc');
+        final p = alloc(heap, 0, size);
+        return p == ffi.nullptr ? null : p;
+      } else {
+        final libc = ffi.DynamicLibrary.open('libc.so.6');
+        final malloc = libc.lookupFunction<
+            ffi.Pointer<ffi.Uint8> Function(ffi.IntPtr),
+            ffi.Pointer<ffi.Uint8> Function(int)>('malloc');
+        final p = malloc(size);
+        return p == ffi.nullptr ? null : p;
+      }
+    } catch (_) {
+      return null;
+    }
+  }
+
+  void _freeNativeBuf(ffi.Pointer<ffi.Uint8> ptr) {
+    try {
+      if (Platform.isWindows) {
+        final kernel = ffi.DynamicLibrary.open('kernel32.dll');
+        final heap = kernel
+            .lookupFunction<ffi.Pointer<ffi.Void> Function(),
+                ffi.Pointer<ffi.Void> Function()>('GetProcessHeap')();
+        final free = kernel.lookupFunction<
+            ffi.Int32 Function(
+              ffi.Pointer<ffi.Void>,
+              ffi.Uint32,
+              ffi.Pointer<ffi.Uint8>,
+            ),
+            int Function(
+              ffi.Pointer<ffi.Void>,
+              int,
+              ffi.Pointer<ffi.Uint8>,
+            )>('HeapFree');
+        free(heap, 0, ptr);
+      } else {
+        final libc = ffi.DynamicLibrary.open('libc.so.6');
+        final free = libc.lookupFunction<
+            ffi.Void Function(ffi.Pointer<ffi.Uint8>),
+            void Function(ffi.Pointer<ffi.Uint8>)>('free');
+        free(ptr);
+      }
+    } catch (_) {}
+  }
+
+  ffi.Pointer<ffi.Uint8>? _allocUtf8Bytes(String value, List<int> bytes) {
+    final ptr = _allocNativeBuf(bytes.isEmpty ? 1 : bytes.length);
+    if (ptr != null && bytes.isNotEmpty) {
+      ptr.asTypedList(bytes.length).setAll(0, bytes);
+    }
+    return ptr;
+  }
+
+  String? _readUtf8FromFn(
+    int Function(ffi.Pointer<ffi.Uint8>, int)? fn, {
+    int cap = 16384,
+  }) {
+    if (fn == null) return null;
+    final buf = _allocNativeBuf(cap);
+    if (buf == null) return null;
+    try {
+      final len = fn(buf, cap);
+      if (len <= 0) return null;
+      return utf8.decode(buf.asTypedList(len), allowMalformed: true);
+    } finally {
+      _freeNativeBuf(buf);
+    }
+  }
+
+  @override
+  Future<String?> loadSttModel({
+    required String engineKind,
+    required String ortLibraryPath,
+    required String modelDir,
+    int threads = 4,
+  }) async {
+    final fn = _sttLoadModelFn;
+    if (fn == null) return 'STT bridge unavailable';
+    final eBytes = utf8.encode(engineKind);
+    final oBytes = utf8.encode(ortLibraryPath);
+    final mBytes = utf8.encode(modelDir);
+    final ePtr = _allocUtf8Bytes(engineKind, eBytes);
+    final oPtr = _allocUtf8Bytes(ortLibraryPath, oBytes);
+    final mPtr = _allocUtf8Bytes(modelDir, mBytes);
+    if (ePtr == null || oPtr == null || mPtr == null) {
+      if (ePtr != null) _freeNativeBuf(ePtr);
+      if (oPtr != null) _freeNativeBuf(oPtr);
+      if (mPtr != null) _freeNativeBuf(mPtr);
+      return 'Native buffer allocation failed';
+    }
+    try {
+      final rc = fn(
+        ePtr,
+        eBytes.length,
+        oPtr,
+        oBytes.length,
+        mPtr,
+        mBytes.length,
+        threads,
+      );
+      if (rc == 0) return null;
+      return getSttLastError() ?? 'Failed to load STT model';
+    } finally {
+      _freeNativeBuf(ePtr);
+      _freeNativeBuf(oPtr);
+      _freeNativeBuf(mPtr);
+    }
+  }
+
+  @override
+  Future<void> unloadSttModel() async {
+    _sttUnloadModelFn?.call();
+  }
+
+  @override
+  Future<bool> setSttListening({required bool enabled}) async {
+    final fn = _sttSetListeningFn;
+    if (fn == null) return false;
+    return fn(enabled ? 1 : 0) == 0;
+  }
+
+  @override
+  int getSttStateBits() {
+    return _sttStateBitsFn?.call() ?? 0;
+  }
+
+  @override
+  String? takeSttTranscript() => _readUtf8FromFn(_sttTakeTranscriptFn);
+
+  @override
+  String? getSttLastError() => _readUtf8FromFn(_sttTakeLastErrorFn, cap: 4096);
 
   @override
   Future<int> sendFilesToPeer({required List<String> filePaths}) =>

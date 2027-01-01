@@ -329,5 +329,13 @@ void main() {
     await tester.tap(find.text('Test Audio & Video'));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('win_h_dictation_tip')), findsOneWidget);
+    expect(find.byKey(const Key('local_dictation_panel')), findsOneWidget);
+    expect(find.byKey(const Key('stt_model_strip')), findsOneWidget);
+    expect(find.byKey(const Key('stt_download_btn')), findsOneWidget);
+
+    await tester.ensureVisible(find.text('English (Tiny) · 49 MB'));
+    await tester.tap(find.text('English (Tiny) · 49 MB'));
+    await tester.pumpAndSettle();
+    expect(controller.dictationController.selectedModelId, 'moonshine-tiny-en');
   });
 }

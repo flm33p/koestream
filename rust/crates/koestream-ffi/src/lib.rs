@@ -5,6 +5,8 @@ mod frb_generated; /* AUTO INJECTED BY flutter_rust_bridge. This line may not be
 pub mod api;
 pub mod models;
 pub mod runtime;
+#[cfg(any(target_os = "windows", target_os = "linux"))]
+pub mod stt;
 
 // Re-export Android JNI ingress entrypoints so `libkoestream_ffi.so` exposes them directly.
 #[cfg(target_os = "android")]
@@ -118,4 +120,104 @@ pub extern "C" fn koestream_take_remote_capture_config() -> u64 {
 #[no_mangle]
 pub extern "C" fn koestream_get_peer_version_status() -> u64 {
     runtime::runtime().peer_version_status_packed()
+}
+
+unsafe fn read_utf8_arg(ptr: *const u8, len: i32) -> Result<String, String> {
+    if ptr.is_null() || len <= 0 {
+        return Err("empty UTF-8 argument".to_string());
+    }
+    let slice = std::slice::from_raw_parts(ptr, len as usize);
+    std::str::from_utf8(slice)
+        .map(|s| s.to_string())
+        .map_err(|e| format!("invalid UTF-8 argument: {e}"))
+}
+
+unsafe fn write_utf8_out(text: &str, out_buf: *mut u8, out_cap: i32) -> i32 {
+    if out_buf.is_null() || out_cap <= 0 {
+        return 0;
+    }
+    let bytes = text.as_bytes();
+    let n = bytes.len().min(out_cap as usize);
+    std::ptr::copy_nonoverlapping(bytes.as_ptr(), out_buf, n);
+    n as i32
+}
+
+/// Loads a local offline STT model using a dynamically loaded ONNX Runtime library.
+/// Returns `0` on success, `-1` on error (details available via `koestream_stt_take_last_error`).
+///
+/// # Safety
+/// Callers must pass valid non-null UTF-8 byte pointers and exact byte lengths.
+#[no_mangle]
+pub unsafe extern "C" fn koestream_stt_load_model(
+    engine_ptr: *const u8,
+    engine_len: i32,
+    ort_ptr: *const u8,
+    ort_len: i32,
+    model_dir_ptr: *const u8,
+    model_dir_len: i32,
+    threads: u32,
+) -> i32 {
+    let (engine_kind, ort_path, model_dir) = unsafe {
+        match (
+            read_utf8_arg(engine_ptr, engine_len),
+            read_utf8_arg(ort_ptr, ort_len),
+            read_utf8_arg(model_dir_ptr, model_dir_len),
+        ) {
+            (Ok(a), Ok(b), Ok(c)) => (a, b, c),
+            _ => return -1,
+        }
+    };
+    match runtime::runtime().load_stt_model(&engine_kind, &ort_path, &model_dir, threads as usize) {
+        Ok(()) => 0,
+        Err(_) => -1,
+    }
+}
+
+/// Unloads the active local STT model and stops listening.
+#[no_mangle]
+pub extern "C" fn koestream_stt_unload_model() {
+    runtime::runtime().unload_stt_model();
+}
+
+/// Starts or stops tapping the phone audio stream for local dictation.
+/// Returns `0` on success, `-1` if no model is loaded or platform unsupported.
+#[no_mangle]
+pub extern "C" fn koestream_stt_set_listening(enabled: u8) -> i32 {
+    match runtime::runtime().set_stt_listening(enabled != 0) {
+        Ok(()) => 0,
+        Err(_) => -1,
+    }
+}
+
+/// Returns a bitmask of STT runtime state:
+/// bit 0 = model_loaded, bit 1 = listening, bit 2 = busy, bit 3 = has_transcript, bit 4 = has_error.
+#[no_mangle]
+pub extern "C" fn koestream_stt_state_bits() -> u32 {
+    runtime::runtime().stt_state_bits()
+}
+
+/// Pops the next completed transcript utterance as UTF-8 into `out_buf`.
+/// Returns byte length written, or `0` if none available.
+///
+/// # Safety
+/// Callers must pass a writable buffer of at least `out_cap` bytes.
+#[no_mangle]
+pub unsafe extern "C" fn koestream_stt_take_transcript(out_buf: *mut u8, out_cap: i32) -> i32 {
+    let Some(text) = runtime::runtime().take_stt_transcript() else {
+        return 0;
+    };
+    write_utf8_out(&text, out_buf, out_cap)
+}
+
+/// Pops the last STT error message as UTF-8 into `out_buf`.
+/// Returns byte length written, or `0` if none available.
+///
+/// # Safety
+/// Callers must pass a writable buffer of at least `out_cap` bytes.
+#[no_mangle]
+pub unsafe extern "C" fn koestream_stt_take_last_error(out_buf: *mut u8, out_cap: i32) -> i32 {
+    let Some(err) = runtime::runtime().stt_last_error() else {
+        return 0;
+    };
+    write_utf8_out(&err, out_buf, out_cap)
 }
