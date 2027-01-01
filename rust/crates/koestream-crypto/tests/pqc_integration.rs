@@ -199,9 +199,9 @@ fn qr_pairing_payload_is_compact_and_validates() {
     let payload =
         service.create_qr_pairing_payload("Workstation", vec!["192.168.1.42".into()], 8767);
     let uri = payload.to_qr_uri().unwrap();
-    assert!(uri.starts_with("koestream://pair?data="));
+    assert!(uri.starts_with("https://koestream.flm33p.com/pair#data="));
     assert!(
-        uri.len() < 400,
+        uri.len() < 430,
         "QR URI should stay compact for camera scanning, got {} bytes",
         uri.len()
     );

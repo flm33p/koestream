@@ -2,7 +2,7 @@
 
 # KoeStream
 
-**Convierte tu teléfono Android en una cámara y micrófono virtual de baja latencia por Wi-Fi o USB para Windows y Linux — sin cuentas, sin nube y con cifrado post-cuántico de extremo a extremo.**
+**Conecta tu móvil Android al PC por Wi-Fi o cable USB y úsalo como webcam para videollamadas y/o como micrófono para tus programas en Windows y Linux. Sin cuentas, sin nube, con cifrado post-cuántico de extremo a extremo y mínima latencia. Además, puedes compartir archivos.**
 
 🇪🇸 **Español** | 🇬🇧 [Read in English](README.md)
 
@@ -97,6 +97,8 @@ Los tres protocolos funcionan tanto en **modo Abierto** (compatible con OBS, VLC
 - **Archivos y portapapeles siempre cifrados** — envío bidireccional de archivos, carpetas o texto copiado por TLS 1.3 PQC con confirmación antes de recibir.
 - **Autodescubrimiento y túnel USB ADB** — mDNS, beacons UDP, escaneo de subred y conexión USB plug-and-play con reconexión automática ante micro-cortes Wi-Fi.
 - **Drivers virtuales guiados** — registro en 1 clic de la cámara virtual DirectShow en HKCU (sin administrador), autodetección de `v4l2loopback` en Linux y asistentes de audio virtual.
+- **Dictado local offline opcional (Desktop)** — descarga bajo demanda de ONNX Runtime dinámico + Moonshine Streaming Tiny MIT (ES/EN, ~50 MB) verificados con SHA-256, escribiendo en el cursor con atajo personalizable y sin VB-CABLE.
+- **Actualizaciones integradas verificadas con SHA-256** — comprobación diaria no bloqueante en GitHub Releases con instalación en 1 clic verificada en Windows y Android, y aviso de desfase de versión entre PC y móvil.
 - **Pensado para llamadas largas** — servicio en primer plano con wake/Wi-Fi locks, Cortina Negra OLED, ganancia de micro hasta 400%, atajos personalizables, bandeja del sistema e idioma EN/ES.
 
 ---

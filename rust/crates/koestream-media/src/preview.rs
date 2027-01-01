@@ -47,6 +47,11 @@ impl PreviewRingBuffer {
 
     pub fn set_enabled(&self, enabled: bool) {
         self.enabled.store(enabled, Ordering::Relaxed);
+        if enabled {
+            if let Ok(mut state) = self.state.lock() {
+                state.last_published = None;
+            }
+        }
     }
 
     pub fn is_enabled(&self) -> bool {

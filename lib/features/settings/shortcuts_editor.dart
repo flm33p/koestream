@@ -53,6 +53,27 @@ class AppShortcutBinding {
     parts.add(keyLabel);
     return parts.join(' + ');
   }
+
+  /// Win32 `RegisterHotKey` modifier bitmask (`MOD_ALT=1`, `MOD_CONTROL=2`, `MOD_SHIFT=4`).
+  int toWin32Modifiers() =>
+      (alt ? 0x0001 : 0) | (ctrl ? 0x0002 : 0) | (shift ? 0x0004 : 0);
+
+  /// Win32 virtual-key code for `RegisterHotKey`.
+  int toWin32Vk() {
+    if (keyLabel.length == 1) {
+      final code = keyLabel.toUpperCase().codeUnitAt(0);
+      if (code >= 0x41 && code <= 0x5A) {
+        return code;
+      }
+    }
+    if (keyLabel.startsWith('F')) {
+      final num = int.tryParse(keyLabel.substring(1));
+      if (num != null && num >= 1 && num <= 10) {
+        return 0x70 + (num - 1);
+      }
+    }
+    return 0x44; // VK_D fallback
+  }
 }
 
 const Map<String, LogicalKeyboardKey> kAvailableShortcutKeys = {
@@ -85,19 +106,23 @@ const Map<String, LogicalKeyboardKey> kAvailableShortcutKeys = {
   'F10': LogicalKeyboardKey.f10,
 };
 
-/// Settings section displaying and editing global Mute / Freeze shortcuts.
+/// Settings section displaying and editing global Mute / Freeze / Dictation shortcuts.
 class ShortcutsEditor extends StatelessWidget {
   final AppShortcutBinding muteShortcut;
   final AppShortcutBinding freezeShortcut;
+  final AppShortcutBinding dictationShortcut;
   final ValueChanged<AppShortcutBinding> onMuteChanged;
   final ValueChanged<AppShortcutBinding> onFreezeChanged;
+  final ValueChanged<AppShortcutBinding> onDictationChanged;
 
   const ShortcutsEditor({
     super.key,
     required this.muteShortcut,
     required this.freezeShortcut,
+    required this.dictationShortcut,
     required this.onMuteChanged,
     required this.onFreezeChanged,
+    required this.onDictationChanged,
   });
 
   void _editShortcut(
@@ -187,7 +212,12 @@ class ShortcutsEditor extends StatelessWidget {
     final i18n = AppLocalizations.of(context);
     final colors = AppThemeColors.of(context);
 
-    Widget row(String label, AppShortcutBinding binding, ValueChanged<AppShortcutBinding> onSave) {
+    Widget row(
+      String label,
+      AppShortcutBinding binding,
+      ValueChanged<AppShortcutBinding> onSave, {
+      Key? buttonKey,
+    }) {
       return Padding(
         padding: const EdgeInsets.symmetric(vertical: 6),
         child: Row(
@@ -216,6 +246,7 @@ class ShortcutsEditor extends StatelessWidget {
             ),
             const SizedBox(width: 8),
             OutlinedButton(
+              key: buttonKey,
               onPressed: () => _editShortcut(context, label: label, current: binding, onSave: onSave),
               child: Text(i18n.tr('settings_change_shortcut'), style: const TextStyle(fontSize: 12)),
             ),
@@ -232,6 +263,13 @@ class ShortcutsEditor extends StatelessWidget {
         row(i18n.tr('settings_shortcut_mute'), muteShortcut, onMuteChanged),
         Divider(color: colors.border, height: 1),
         row(i18n.tr('settings_shortcut_freeze'), freezeShortcut, onFreezeChanged),
+        Divider(color: colors.border, height: 1),
+        row(
+          i18n.tr('settings_shortcut_dictation'),
+          dictationShortcut,
+          onDictationChanged,
+          buttonKey: const Key('change_dictation_shortcut_btn'),
+        ),
       ],
     );
   }

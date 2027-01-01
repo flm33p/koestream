@@ -5,6 +5,9 @@ import '../../core/bridge/mobile_controller.dart';
 import '../../core/i18n/app_localizations.dart';
 import '../../core/theme/koe_hairline_controls.dart';
 import '../../core/theme/koestream_theme.dart';
+import '../../core/updater/update_banner.dart';
+import '../../core/updater/update_controller.dart';
+import '../../core/version/app_version.dart';
 import '../file_share/file_share_screen.dart';
 import '../file_share/transfer_progress_banner.dart';
 import 'native_qr_scanner_page.dart';
@@ -60,6 +63,25 @@ class _MobileServerScreenState extends State<MobileServerScreen>
   }
 
   Future<void> _checkSharedIntent() async {
+    final pairUri = await widget.controller.consumePendingPairUri();
+    if (!mounted) return;
+    if (pairUri != null && pairUri.isNotEmpty) {
+      final i18n = AppLocalizations.of(context);
+      final colors = AppThemeColors.of(context);
+      final ok = await widget.controller.pairWithQrUri(pairUri);
+      if (!mounted) return;
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        SnackBar(
+          content: Text(
+            ok
+                ? i18n.tr('qr_paired_success')
+                : (widget.controller.lastError ?? i18n.tr('qr_invalid_code')),
+          ),
+          backgroundColor: ok ? colors.pulseGreen : colors.coralRed,
+        ),
+      );
+    }
+
     final shared = await widget.controller.consumeSharedItems();
     if (!mounted) return;
     if (shared.files.isEmpty && shared.text.isEmpty) return;
@@ -105,6 +127,7 @@ class _MobileServerScreenState extends State<MobileServerScreen>
 
     final active = widget.controller.activeTransfer;
     if (active != null &&
+        active.direction == 'receiving' &&
         active.state == 'awaiting_confirmation' &&
         active.transferId != _promptedTransferId) {
       _promptedTransferId = active.transferId;
@@ -712,11 +735,136 @@ class _MobileServerScreenState extends State<MobileServerScreen>
                     showAdvancedAuth: false,
                   ),
                   const SizedBox(height: 6),
+                  Divider(color: colors.border, height: 1),
+                  InkWell(
+                    key: const Key('mobile_trusted_peers_row'),
+                    onTap: () => TrustedPeersSheet.show(
+                      context,
+                      peers: ctrl.trustedPeers,
+                      onRevoke: ctrl.revokePeer,
+                      onPairNewPc: _openQrScanner,
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.devices_rounded,
+                            size: 20,
+                            color: colors.textMuted,
+                          ),
+                          const SizedBox(width: 14),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  i18n.tr('paired_devices_btn'),
+                                  style: TextStyle(
+                                    color: colors.textMain,
+                                    fontSize: 14,
+                                    fontWeight: KoeStreamTheme.weightW510,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  ctrl.trustedPeers.isEmpty
+                                      ? i18n.tr('paired_devices_subtitle')
+                                      : (ctrl.trustedPeers.length == 1
+                                          ? i18n.tr('paired_pcs_count_one')
+                                          : i18n.tr(
+                                              'paired_pcs_count_many',
+                                              params: {
+                                                'count':
+                                                    '${ctrl.trustedPeers.length}',
+                                              },
+                                            )),
+                                  style: TextStyle(
+                                    color: colors.textMuted,
+                                    fontSize: 12,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          Icon(
+                            Icons.chevron_right_rounded,
+                            size: 18,
+                            color: colors.textAsh,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  Divider(color: colors.border, height: 1),
+                  const SizedBox(height: 6),
                   KoeHairlineSwitch(
                     key: const Key('mobile_confirm_incoming_switch'),
                     title: i18n.tr('confirm_before_receiving_toggle'),
                     value: ctrl.confirmIncomingTransfers,
                     onChanged: ctrl.setConfirmIncomingTransfers,
+                  ),
+                  KoeHairlineSwitch(
+                    key: const Key('mobile_auto_check_updates_switch'),
+                    title: i18n.tr('settings_auto_check_updates'),
+                    subtitle: i18n.tr('settings_auto_check_updates_desc'),
+                    value: ctrl.updateController.autoCheckEnabled,
+                    onChanged: ctrl.updateController.setAutoCheckEnabled,
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        OutlinedButton.icon(
+                          onPressed: ctrl.updateController.state ==
+                                  UpdateCheckState.checking
+                              ? null
+                              : () => ctrl.updateController.checkNow(),
+                          icon: const Icon(
+                            Icons.system_update_outlined,
+                            size: 15,
+                          ),
+                          label: Text(i18n.tr('settings_check_updates')),
+                        ),
+                        Text(
+                          'v$kKoeStreamAppVersion',
+                          style: KoeStreamTheme.mono(
+                            context: context,
+                            fontSize: 11,
+                            color: colors.textAsh,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  KoeSectionHeader(
+                    title: i18n.tr('settings_language_section'),
+                  ),
+                  const SizedBox(height: 8),
+                  KoeHairlineStrip<String>(
+                    key: const Key('mobile_language_strip'),
+                    options: [
+                      KoeStripOption(
+                        value: 'auto',
+                        label: i18n.tr('lang_auto'),
+                      ),
+                      KoeStripOption(
+                        value: 'en',
+                        label: i18n.tr('lang_en'),
+                      ),
+                      KoeStripOption(
+                        value: 'es',
+                        label: i18n.tr('lang_es'),
+                      ),
+                    ],
+                    selected:
+                        widget.prefsController.overrideLocale?.languageCode ??
+                            'auto',
+                    onSelected: widget.prefsController.setLanguage,
                   ),
                   const SizedBox(height: 14),
 
@@ -1001,6 +1149,12 @@ class _MobileServerScreenState extends State<MobileServerScreen>
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
+                              child: UpdateBanner(
+                                controller: ctrl.updateController,
+                              ),
+                            ),
                             // Minimal Connection Status Header (no IP/URI, no E2EE text)
                             Padding(
                               padding:
@@ -1127,32 +1281,122 @@ class _MobileServerScreenState extends State<MobileServerScreen>
                                 ),
                               ),
 
-                            Divider(color: colors.border, height: 1),
-
-                            // Flat Hairline Action Rows anchored to bottom thumb zone
-                            _actionRow(
-                              key: const Key('mobile_file_share_row'),
-                              context: context,
-                              icon: Icons.swap_horiz_rounded,
-                              title: i18n.tr('file_share_title'),
-                              subtitle: i18n.tr('file_share_mobile_subtitle'),
-                              onTap: _openFileShareSheet,
-                            ),
-                            Divider(color: colors.border, height: 1),
-                            _actionRow(
-                              key: const Key('mobile_trusted_peers_row'),
-                              context: context,
-                              icon: Icons.devices_rounded,
-                              title: i18n.tr('paired_devices_btn'),
-                              subtitle: i18n.tr('paired_devices_subtitle'),
-                              onTap: () => TrustedPeersSheet.show(
-                                context,
-                                peers: ctrl.trustedPeers,
-                                onRevoke: ctrl.revokePeer,
-                                onPairNewPc: _openQrScanner,
+                            // Primary Quick Actions (Pairing & File Sharing)
+                            Padding(
+                              padding:
+                                  const EdgeInsets.fromLTRB(20, 8, 20, 14),
+                              child: Row(
+                                children: [
+                                  Expanded(
+                                    child: ctrl.trustedPeers.isEmpty
+                                        ? FilledButton.icon(
+                                            key: const Key('mobile_pair_qr_btn'),
+                                            style: FilledButton.styleFrom(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                horizontal: 12,
+                                                vertical: 14,
+                                              ),
+                                              shape: RoundedRectangleBorder(
+                                                borderRadius:
+                                                    BorderRadius.circular(2),
+                                              ),
+                                            ),
+                                            onPressed: _openQrScanner,
+                                            icon: const Icon(
+                                              Icons.qr_code_scanner_rounded,
+                                              size: 18,
+                                            ),
+                                            label: Text(
+                                              i18n.tr('mobile_scan_qr_btn'),
+                                              overflow: TextOverflow.ellipsis,
+                                            ),
+                                          )
+                                        : OutlinedButton.icon(
+                                            key: const Key('mobile_pair_qr_btn'),
+                                            style: OutlinedButton.styleFrom(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                horizontal: 12,
+                                                vertical: 14,
+                                              ),
+                                              shape: RoundedRectangleBorder(
+                                                borderRadius:
+                                                    BorderRadius.circular(2),
+                                              ),
+                                            ),
+                                            onPressed: _openQrScanner,
+                                            icon: const Icon(
+                                              Icons.qr_code_scanner_rounded,
+                                              size: 18,
+                                            ),
+                                            label: Text(
+                                              i18n.tr('mobile_scan_qr_btn'),
+                                              overflow: TextOverflow.ellipsis,
+                                            ),
+                                          ),
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: ctrl.trustedPeers.isNotEmpty
+                                        ? FilledButton.icon(
+                                            key: const Key(
+                                              'mobile_file_share_row',
+                                            ),
+                                            style: FilledButton.styleFrom(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                horizontal: 12,
+                                                vertical: 14,
+                                              ),
+                                              shape: RoundedRectangleBorder(
+                                                borderRadius:
+                                                    BorderRadius.circular(2),
+                                              ),
+                                            ),
+                                            onPressed: _openFileShareSheet,
+                                            icon: const Icon(
+                                              Icons.swap_horiz_rounded,
+                                              size: 18,
+                                            ),
+                                            label: Text(
+                                              i18n.tr('quick_send_files_btn'),
+                                              overflow: TextOverflow.ellipsis,
+                                            ),
+                                          )
+                                        : OutlinedButton.icon(
+                                            key: const Key(
+                                              'mobile_file_share_row',
+                                            ),
+                                            style: OutlinedButton.styleFrom(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                horizontal: 12,
+                                                vertical: 14,
+                                              ),
+                                              shape: RoundedRectangleBorder(
+                                                borderRadius:
+                                                    BorderRadius.circular(2),
+                                              ),
+                                            ),
+                                            onPressed: _openFileShareSheet,
+                                            icon: const Icon(
+                                              Icons.swap_horiz_rounded,
+                                              size: 18,
+                                            ),
+                                            label: Text(
+                                              i18n.tr('quick_send_files_btn'),
+                                              overflow: TextOverflow.ellipsis,
+                                            ),
+                                          ),
+                                  ),
+                                ],
                               ),
                             ),
+
                             Divider(color: colors.border, height: 1),
+
+                            // Secondary Hairline Action Rows anchored to bottom thumb zone
                             _actionRow(
                               key: const Key('mobile_presets_row'),
                               context: context,

@@ -83,12 +83,59 @@ struct WmfDecoderState {
     uint8_t* input_nalu_buf;
     size_t input_nalu_capacity;
     bool has_decoded_frame;
+    bool got_keyframe;
 };
 
 static std::mutex g_vdec_mutex;
 static WmfDecoderState g_vdec = {
-    false, false, 0, 1920, 1080, 1920, 1080, 30, 0, 0, NULL, NULL, 0, NULL, 0, NULL, 0, NULL, 0, false
+    false, false, 0, 1920, 1080, 1920, 1080, 30, 0, 0, NULL, NULL, 0, NULL, 0, NULL, 0, NULL, 0, false, false
 };
+
+static void inspect_annexb_nalus(
+    int codec_id,
+    const uint8_t* data,
+    DWORD len,
+    bool* has_config,
+    bool* has_idr
+) {
+    *has_config = false;
+    *has_idr = false;
+    if (codec_id == 2) {
+        // AV1 uses raw OBUs; let WMF inspect them directly.
+        *has_config = true;
+        *has_idr = true;
+        return;
+    }
+    if (!data || len < 4) return;
+    DWORD i = 0;
+    while (i + 3 < len) {
+        DWORD start_code_len = 0;
+        if (data[i] == 0x00 && data[i + 1] == 0x00 && data[i + 2] == 0x01) {
+            start_code_len = 3;
+        } else if (i + 4 < len && data[i] == 0x00 && data[i + 1] == 0x00 && data[i + 2] == 0x00 && data[i + 3] == 0x01) {
+            start_code_len = 4;
+        }
+        if (start_code_len > 0) {
+            DWORD hdr_pos = i + start_code_len;
+            if (hdr_pos < len) {
+                uint8_t b = data[hdr_pos];
+                if (codec_id == 0) {
+                    uint8_t nal_type = b & 0x1F;
+                    if (nal_type == 7 || nal_type == 8) *has_config = true;
+                    if (nal_type == 5) *has_idr = true;
+                } else if (codec_id == 1) {
+                    uint8_t nal_type = (b >> 1) & 0x3F;
+                    if (nal_type == 32 || nal_type == 33 || nal_type == 34) *has_config = true;
+                    if (nal_type == 19 || nal_type == 20 || nal_type == 21) *has_idr = true;
+                }
+                if (*has_config && *has_idr) return;
+            }
+            i = hdr_pos;
+        } else {
+            i++;
+        }
+    }
+}
 
 static inline uint8_t clamp_u8(int v) {
     return (uint8_t)(v < 0 ? 0 : (v > 255 ? 255 : v));
@@ -237,6 +284,7 @@ static bool select_nv12_output_type(IMFTransform* pDec, int targetW, int targetH
 static void close_vdec_unlocked() {
     g_vdec.active = false;
     g_vdec.has_decoded_frame = false;
+    g_vdec.got_keyframe = false;
     if (g_vdec.p_decoder) {
         g_vdec.p_decoder->ProcessMessage(MFT_MESSAGE_NOTIFY_END_OF_STREAM, 0);
         g_vdec.p_decoder->ProcessMessage(MFT_MESSAGE_COMMAND_FLUSH, 0);
@@ -358,6 +406,7 @@ KOESTREAM_EXPORT int koestream_vdec_init(int codec_id, int width, int height, in
     g_vdec.buffer_width = targetW;
     g_vdec.buffer_height = targetH;
     g_vdec.fps = targetFps;
+    g_vdec.got_keyframe = false;
     g_vdec.active = true;
 
     return 0;
@@ -476,7 +525,21 @@ KOESTREAM_EXPORT int koestream_vdec_decode_nalu(
         }
     }
 
+    if (!g_vdec.got_keyframe) {
+        bool has_config = false;
+        bool has_idr = false;
+        inspect_annexb_nalus(g_vdec.codec_id, samplePtr, sampleLen, &has_config, &has_idr);
+        if (!has_config && !has_idr) {
+            return 0;
+        }
+        if (has_idr) {
+            g_vdec.got_keyframe = true;
+        }
+    }
+
+    IMFSample* pInSample = NULL;
     IMFMediaBuffer* pInBuf = NULL;
+    bool input_submitted = false;
     if (SUCCEEDED(MFCreateMemoryBuffer(sampleLen, &pInBuf)) && pInBuf) {
         BYTE* pDst = NULL;
         if (SUCCEEDED(pInBuf->Lock(&pDst, NULL, NULL)) && pDst) {
@@ -484,20 +547,20 @@ KOESTREAM_EXPORT int koestream_vdec_decode_nalu(
             pInBuf->Unlock();
             pInBuf->SetCurrentLength(sampleLen);
         }
-        IMFSample* pInSample = NULL;
         if (SUCCEEDED(MFCreateSample(&pInSample)) && pInSample) {
             pInSample->AddBuffer(pInBuf);
             pInSample->SetSampleTime((LONGLONG)(timestamp_us * 10)); // 100ns units
             pInSample->SetSampleDuration(g_vdec.fps > 0 ? (10000000LL / g_vdec.fps) : 333333LL);
-            g_vdec.p_decoder->ProcessInput(0, pInSample, 0);
-            pInSample->Release();
+            HRESULT hrIn = g_vdec.p_decoder->ProcessInput(0, pInSample, 0);
+            input_submitted = (hrIn != MF_E_NOTACCEPTING);
         }
         pInBuf->Release();
     }
 
     int decodedCount = 0;
 
-    // Drain all available decoded frames from MFT
+    // Drain all available decoded frames from MFT (twice if input initially returned MF_E_NOTACCEPTING)
+    for (int pass = 0; pass < 2; pass++) {
     while (true) {
         MFT_OUTPUT_STREAM_INFO streamInfo = {};
         g_vdec.p_decoder->GetOutputStreamInfo(0, &streamInfo);
@@ -542,7 +605,7 @@ KOESTREAM_EXPORT int koestream_vdec_decode_nalu(
         }
 
         if (hrOut == MF_E_TRANSFORM_STREAM_CHANGE) {
-            select_nv12_output_type(g_vdec.p_decoder, g_vdec.width, g_vdec.height);
+            select_nv12_output_type(g_vdec.p_decoder, 0, 0);
             if (pAllocatedBuf) pAllocatedBuf->Release();
             if (pAllocatedSample) pAllocatedSample->Release();
             continue;
@@ -677,6 +740,18 @@ KOESTREAM_EXPORT int koestream_vdec_decode_nalu(
 
         if (pAllocatedBuf) pAllocatedBuf->Release();
         if (pAllocatedSample) pAllocatedSample->Release();
+    }
+
+    if (!input_submitted && pInSample != NULL && pass == 0) {
+        g_vdec.p_decoder->ProcessInput(0, pInSample, 0);
+        input_submitted = true;
+        continue;
+    }
+    break;
+    }
+
+    if (pInSample) {
+        pInSample->Release();
     }
 
     return decodedCount;

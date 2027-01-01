@@ -1067,19 +1067,35 @@ impl FileTransferClient {
         };
         let init_body = serde_json::to_vec(&init_req)
             .map_err(|e| TransportError::FileTransfer(e.to_string()))?;
-        let init_resp = self
-            .control
-            .send_request(
-                "POST",
-                "/api/file/init",
-                &[
-                    ("Content-Type", "application/json"),
-                    (SESSION_TOKEN_HEADER, &self.session_token),
-                ],
-                &init_body,
-            )
-            .await?;
+        let init_headers = [
+            ("Content-Type", "application/json"),
+            (SESSION_TOKEN_HEADER, self.session_token.as_str()),
+        ];
+        let init_fut =
+            self.control
+                .send_request("POST", "/api/file/init", &init_headers, &init_body);
+        let init_resp = if let Some(flag) = cancel {
+            tokio::pin!(init_fut);
+            loop {
+                tokio::select! {
+                    res = &mut init_fut => break res?,
+                    _ = tokio::time::sleep(Duration::from_millis(120)) => {
+                        if flag.load(Ordering::Relaxed) {
+                            return Err(TransportError::FileTransfer("transfer cancelled".into()));
+                        }
+                    }
+                }
+            }
+        } else {
+            init_fut.await?
+        };
         if init_resp.status == 403 {
+            let body_str = String::from_utf8_lossy(&init_resp.body).to_ascii_lowercase();
+            if body_str.contains("declined") || body_str.contains("rejected") {
+                return Err(TransportError::Forbidden(
+                    "transfer_declined_by_peer".into(),
+                ));
+            }
             return Err(TransportError::Forbidden(
                 "file transfer init rejected".into(),
             ));

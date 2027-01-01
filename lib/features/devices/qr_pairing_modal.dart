@@ -13,6 +13,7 @@ class QrPairingModal extends StatefulWidget {
   final String qrUri;
   final String otpToken;
   final List<String> localIps;
+  final String? infoBanner;
   final Future<List<FfiTrustedPeer>> Function()? pollTrustedPeers;
 
   const QrPairingModal({
@@ -20,6 +21,7 @@ class QrPairingModal extends StatefulWidget {
     required this.qrUri,
     required this.otpToken,
     required this.localIps,
+    this.infoBanner,
     this.pollTrustedPeers,
   });
 
@@ -28,6 +30,7 @@ class QrPairingModal extends StatefulWidget {
     required String qrUri,
     required String otpToken,
     required List<String> localIps,
+    String? infoBanner,
     Future<List<FfiTrustedPeer>> Function()? pollTrustedPeers,
   }) {
     return showDialog<bool>(
@@ -36,6 +39,7 @@ class QrPairingModal extends StatefulWidget {
         qrUri: qrUri,
         otpToken: otpToken,
         localIps: localIps,
+        infoBanner: infoBanner,
         pollTrustedPeers: pollTrustedPeers,
       ),
     );
@@ -117,6 +121,32 @@ class _QrPairingModalState extends State<QrPairingModal> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
+            if (widget.infoBanner != null && widget.infoBanner!.isNotEmpty) ...[
+              Container(
+                key: const Key('qr_pairing_info_banner'),
+                width: double.infinity,
+                margin: const EdgeInsets.only(bottom: 12),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 10,
+                ),
+                decoration: BoxDecoration(
+                  color: colors.primaryAccent.withValues(alpha: 0.12),
+                  border: Border(
+                    left: BorderSide(color: colors.primaryAccent, width: 2),
+                  ),
+                ),
+                child: Text(
+                  widget.infoBanner!,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: colors.textMain,
+                    fontSize: 12,
+                    fontWeight: KoeStreamTheme.weightW510,
+                  ),
+                ),
+              ),
+            ],
             Text(
               i18n.tr('desktop_qr_modal_sub'),
               textAlign: TextAlign.center,

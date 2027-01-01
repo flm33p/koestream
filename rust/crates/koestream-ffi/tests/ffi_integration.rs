@@ -5,6 +5,8 @@ use koestream_ffi::models::{
 };
 use koestream_ffi::runtime::runtime;
 
+static GLOBAL_RT_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 fn sample_config(protocol: FfiStreamingProtocol, mode: FfiSecurityMode) -> FfiStreamConfig {
     FfiStreamConfig {
         protocol,
@@ -51,6 +53,7 @@ fn sample_config(protocol: FfiStreamingProtocol, mode: FfiSecurityMode) -> FfiSt
 
 #[test]
 fn ffi_init_qr_and_uri_matrix() {
+    let _guard = GLOBAL_RT_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let rt = runtime();
     let info = rt
         .init_node("ffi-test-node".to_string(), "FFI Test".to_string())
@@ -116,6 +119,7 @@ fn ffi_init_qr_and_uri_matrix() {
 
 #[test]
 fn ffi_server_lifecycle_and_controls() {
+    let _guard = GLOBAL_RT_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let rt = runtime();
     let cfg = sample_config(FfiStreamingProtocol::Rtsp, FfiSecurityMode::Open);
     let uri = rt.start_mobile_server(cfg).expect("start rtsp open");
@@ -388,6 +392,7 @@ fn ffi_authorize_pairing_otp_pairs_mutually_over_loopback() {
         (addr.port(), payload.otp_token, srv)
     });
 
+    let _guard = GLOBAL_RT_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let phone_rt = runtime();
     let phone_peer_id = phone_rt
         .init_node("ffi-test-node".to_string(), "FFI Test Node".to_string())

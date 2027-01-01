@@ -71,7 +71,9 @@ class TransferProgressBanner extends StatelessWidget {
               Expanded(
                 child: Text(
                   isWaiting
-                      ? '${i18n.tr('transfer_waiting_confirm')} · ${progress.currentFileName}'
+                      ? (progress.direction == 'sending'
+                          ? '${i18n.tr('transfer_waiting_peer_accept', params: {'peer': progress.peerName})} · ${progress.currentFileName}'
+                          : '${i18n.tr('transfer_waiting_confirm')} · ${progress.currentFileName}')
                       : '$dirLabel ${progress.peerName} · ${progress.currentFileName} (${progress.currentFileIndex}/${progress.totalFilesCount})',
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(

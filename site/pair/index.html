@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="color-scheme" content="dark" />
+  <meta name="referrer" content="no-referrer" />
+  <title>KoeStream — Pair Android Device</title>
+  <link rel="icon" href="../assets/icon.png" type="image/png" />
+  <link rel="stylesheet" href="../styles.css?v=1.0.13" />
+</head>
+<body>
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="../index.html">
+        <img class="brand-icon" src="../assets/icon.png" alt="KoeStream" width="26" height="26" />
+        <span>KoeStream</span>
+      </a>
+      <div class="nav-actions">
+        <button id="pair-lang-toggle" class="lang-toggle" type="button" aria-label="Switch language">ES / EN</button>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <section class="hero hero-editorial" style="padding-block: 4rem;">
+      <div class="container" style="max-width: 620px; text-align: center;">
+        <div class="badge-row" style="justify-content: center;">
+          <span class="badge badge-green" id="pair-badge">Local Encrypted Pairing</span>
+        </div>
+        <h1 class="hero-title" id="pair-title" style="font-size: clamp(1.75rem, 4vw, 2.5rem);">
+          Pair this phone with KoeStream
+        </h1>
+        <p class="hero-sub hero-sub-centered" id="pair-desc">
+          This QR code pairs your Android phone with KoeStream Desktop securely over your local network. The pairing key stays in the URL fragment (#) and is never sent to this web server.
+        </p>
+
+        <div class="cta-group" style="justify-content: center; margin-block-start: 2rem; flex-wrap: wrap;">
+          <a id="open-app-btn" class="btn-primary" href="#" hidden>Open in KoeStream</a>
+          <a id="download-apk-btn" class="btn-ghost" href="https://github.com/flm33p/koestream/releases/latest/download/koestream-android.apk">
+            Download KoeStream for Android (.apk)
+          </a>
+        </div>
+
+        <p id="pair-missing-note" style="margin-block-start: 1.5rem; font-size: 0.9rem; opacity: 0.72;" hidden>
+          No pairing payload was found in this link. Scan the QR code shown inside KoeStream Desktop.
+        </p>
+
+        <p id="pair-tip" style="margin-block-start: 1.75rem; font-size: 0.9rem; opacity: 0.78;">
+          Already have the app open? Tap <strong>Scan PC QR</strong> inside KoeStream on Android.
+        </p>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    (() => {
+      const COPY = {
+        en: {
+          badge: "Local Encrypted Pairing",
+          title: "Pair this phone with KoeStream",
+          desc: "This QR code pairs your Android phone with KoeStream Desktop securely over your local network. The pairing key stays in the URL fragment (#) and is never sent to this web server.",
+          openBtn: "Open in KoeStream",
+          dlBtn: "Download KoeStream for Android (.apk)",
+          missing: "No pairing payload was found in this link. Scan the QR code shown inside KoeStream Desktop.",
+          tip: 'Already have the app open? Tap <strong>Scan PC QR</strong> inside KoeStream on Android.',
+        },
+        es: {
+          badge: "Vinculación Local Cifrada",
+          title: "Vincula este móvil con KoeStream",
+          desc: "Este código QR sirve para vincular tu móvil Android con KoeStream Desktop de forma cifrada en tu red local. La clave permanece en el fragmento (#) de la URL y nunca se envía al servidor web.",
+          openBtn: "Abrir en KoeStream",
+          dlBtn: "Descargar KoeStream para Android (.apk)",
+          missing: "No se encontró un código de vinculación en este enlace. Escanea el QR que muestra KoeStream Desktop.",
+          tip: '¿Ya tienes la app abierta? También puedes pulsar <strong>Escanear QR PC</strong> dentro de KoeStream.',
+        },
+      };
+
+      const hash = window.location.hash || "";
+      const search = window.location.search || "";
+      const rawParams = hash.startsWith("#") ? hash.slice(1) : search.slice(1);
+      const match = /(?:^|&)data=([A-Za-z0-9_-]+)/.exec(rawParams);
+      const payload = match ? match[1] : null;
+
+      let lang = (navigator.language || "en").toLowerCase().startsWith("es") ? "es" : "en";
+
+      const openBtn = document.getElementById("open-app-btn");
+      const dlBtn = document.getElementById("download-apk-btn");
+      const missingNote = document.getElementById("pair-missing-note");
+
+      if (payload) {
+        openBtn.href = `koestream://pair?data=${payload}`;
+        openBtn.hidden = false;
+        dlBtn.className = "btn-ghost";
+      } else {
+        openBtn.hidden = true;
+        dlBtn.className = "btn-primary";
+        missingNote.hidden = false;
+      }
+
+      function render() {
+        const c = COPY[lang];
+        document.documentElement.lang = lang;
+        document.getElementById("pair-badge").textContent = c.badge;
+        document.getElementById("pair-title").textContent = c.title;
+        document.getElementById("pair-desc").textContent = c.desc;
+        openBtn.textContent = c.openBtn;
+        dlBtn.textContent = c.dlBtn;
+        missingNote.textContent = c.missing;
+        document.getElementById("pair-tip").innerHTML = c.tip;
+      }
+
+      document.getElementById("pair-lang-toggle").addEventListener("click", () => {
+        lang = lang === "es" ? "en" : "es";
+        render();
+      });
+
+      render();
+    })();
+  </script>
+</body>
+</html>

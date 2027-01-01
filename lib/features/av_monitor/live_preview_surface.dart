@@ -44,9 +44,18 @@ class _LivePreviewSurfaceState extends State<LivePreviewSurface> {
   int _lastPts = -1;
 
   @override
+  void initState() {
+    super.initState();
+    _decodeFrameIfNeeded(widget.frame);
+  }
+
+  @override
   void didUpdateWidget(covariant LivePreviewSurface oldWidget) {
     super.didUpdateWidget(oldWidget);
-    final next = widget.frame;
+    _decodeFrameIfNeeded(widget.frame);
+  }
+
+  void _decodeFrameIfNeeded(FfiPreviewFrame? next) {
     if (next == null) {
       if (_decoded != null) {
         _decoded?.dispose();

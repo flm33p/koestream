@@ -34,5 +34,9 @@ zeroize.workspace = true
 [target.'cfg(target_os = "android")'.dependencies]
 jni.workspace = true
 
+[target.'cfg(any(target_os = "windows", target_os = "linux"))'.dependencies]
+ort = { version = "=2.0.0-rc.12", default-features = false, features = ["std", "ndarray", "load-dynamic", "api-22"] }
+ndarray = "0.17"
+
 [dev-dependencies]
 tempfile.workspace = true

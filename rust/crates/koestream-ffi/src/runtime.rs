@@ -177,6 +177,8 @@ struct ConnectedPeerState {
     cert_sha256: Option<[u8; 32]>,
     active_uri: String,
     cipher_suite: String,
+    peer_app_version: String,
+    peer_capabilities: Vec<String>,
 }
 
 /// Global headless Rust runtime backing `flutter_rust_bridge` v2 API calls.
@@ -229,6 +231,8 @@ pub struct KoeStreamRuntime {
     transfer_tx: broadcast::Sender<Option<FfiTransferProgress>>,
     clipboard_tx: broadcast::Sender<FfiClipboardNotice>,
     file_receiver: RwLock<Option<Arc<FileTransferReceiver>>>,
+    #[cfg(any(target_os = "windows", target_os = "linux"))]
+    dictation: Arc<crate::stt::DictationManager>,
 }
 
 static GLOBAL_RUNTIME: OnceLock<Arc<KoeStreamRuntime>> = OnceLock::new();
@@ -310,6 +314,8 @@ pub fn runtime() -> Arc<KoeStreamRuntime> {
                 transfer_tx,
                 clipboard_tx,
                 file_receiver: RwLock::new(None),
+                #[cfg(any(target_os = "windows", target_os = "linux"))]
+                dictation: Arc::new(crate::stt::DictationManager::new()),
             })
         })
         .clone()
@@ -1335,6 +1341,8 @@ impl KoeStreamRuntime {
                 cert_sha256: session.cert_sha256,
                 active_uri: uri.clone(),
                 cipher_suite: session.cipher_suite,
+                peer_app_version: info.app_version,
+                peer_capabilities: info.capabilities,
             });
             *self.client_transport.lock().await = Some(transport);
             self.ensure_telemetry_loop().await;
@@ -1386,6 +1394,114 @@ impl KoeStreamRuntime {
 
     pub fn set_audio_output_index(&self, idx: i32) {
         self.selected_audio_output_idx.store(idx, Ordering::Relaxed);
+    }
+
+    pub fn load_stt_model(
+        &self,
+        engine_kind: &str,
+        ort_lib_path: &str,
+        model_dir: &str,
+        threads: usize,
+    ) -> Result<(), String> {
+        #[cfg(any(target_os = "windows", target_os = "linux"))]
+        {
+            self.dictation.load_model(
+                engine_kind,
+                PathBuf::from(ort_lib_path),
+                PathBuf::from(model_dir),
+                threads,
+            )
+        }
+        #[cfg(not(any(target_os = "windows", target_os = "linux")))]
+        {
+            let _ = (engine_kind, ort_lib_path, model_dir, threads);
+            Err("local dictation is only supported on desktop platforms".to_string())
+        }
+    }
+
+    pub fn unload_stt_model(&self) {
+        #[cfg(any(target_os = "windows", target_os = "linux"))]
+        self.dictation.unload_model();
+    }
+
+    pub fn set_stt_listening(&self, enabled: bool) -> Result<(), String> {
+        #[cfg(any(target_os = "windows", target_os = "linux"))]
+        {
+            self.dictation.set_listening(enabled)
+        }
+        #[cfg(not(any(target_os = "windows", target_os = "linux")))]
+        {
+            let _ = enabled;
+            Err("local dictation is only supported on desktop platforms".to_string())
+        }
+    }
+
+    pub fn stt_state_bits(&self) -> u32 {
+        #[cfg(any(target_os = "windows", target_os = "linux"))]
+        {
+            self.dictation.state_bits()
+        }
+        #[cfg(not(any(target_os = "windows", target_os = "linux")))]
+        {
+            0
+        }
+    }
+
+    pub fn take_stt_transcript(&self) -> Option<String> {
+        #[cfg(any(target_os = "windows", target_os = "linux"))]
+        {
+            self.dictation.take_transcript()
+        }
+        #[cfg(not(any(target_os = "windows", target_os = "linux")))]
+        {
+            None
+        }
+    }
+
+    pub fn stt_last_error(&self) -> Option<String> {
+        #[cfg(any(target_os = "windows", target_os = "linux"))]
+        {
+            self.dictation.last_error()
+        }
+        #[cfg(not(any(target_os = "windows", target_os = "linux")))]
+        {
+            None
+        }
+    }
+
+    /// Returns a packed 64-bit status of the connected peer's app version and capabilities.
+    /// Returns `0` when no peer is connected.
+    pub fn peer_version_status_packed(&self) -> u64 {
+        let peer = self.block_on(async { self.connected_peer.read().await.clone() });
+        let Some(p) = peer else {
+            return 0;
+        };
+        let mut flags: u16 = 0x01; // connected
+        let local = koestream_transport::control::parse_semver_triple(env!("CARGO_PKG_VERSION"))
+            .unwrap_or((1, 0, 0));
+        let (maj, min, pat) =
+            match koestream_transport::control::parse_semver_triple(&p.peer_app_version) {
+                Some(v) => {
+                    flags |= 0x02; // version_known
+                    if v < local {
+                        flags |= 0x04; // peer_is_older
+                    } else if v > local {
+                        flags |= 0x08; // peer_is_newer
+                    }
+                    v
+                }
+                None => {
+                    flags |= 0x04; // legacy peer without app_version is older
+                    (0, 0, 0)
+                }
+            };
+        if p.peer_capabilities.iter().any(|c| c == "stream_v1") {
+            flags |= 0x10;
+        }
+        if p.peer_capabilities.iter().any(|c| c == "universal_qr") {
+            flags |= 0x20;
+        }
+        ((maj as u64) << 48) | ((min as u64) << 32) | ((pat as u64) << 16) | (flags as u64)
     }
 
     pub fn virtual_driver_status(&self) -> FfiVirtualDriverStatus {
@@ -1602,6 +1718,20 @@ impl KoeStreamRuntime {
                 let peer_name = peer_label.clone();
                 let file_name = rel_name.clone();
                 let file_idx = idx as u32 + 1;
+                let _ = tx.send(Some(FfiTransferProgress {
+                    transfer_id: format!("tx-{idx}"),
+                    direction: "sending".to_string(),
+                    peer_name: peer_name.clone(),
+                    current_file_name: file_name.clone(),
+                    current_file_index: file_idx,
+                    total_files_count: total_files,
+                    transferred_bytes: 0,
+                    total_bytes,
+                    speed_bytes_per_sec: 0.0,
+                    state: "awaiting_confirmation".to_string(),
+                    saved_file_path: None,
+                    error_message: None,
+                }));
                 if let Err(e) = ft_cli
                     .send_file_in_batch_with_progress(
                         &path,
@@ -1762,6 +1892,8 @@ impl KoeStreamRuntime {
         let received_video_frames = self.received_video_frames.clone();
         let connected_peer = self.connected_peer.clone();
         let client_transport = self.client_transport.clone();
+        #[cfg(any(target_os = "windows", target_os = "linux"))]
+        let dictation = self.dictation.clone();
 
         self.tokio_rt.spawn(async move {
             let mut opus_dec: Option<OpusDecoderWrapper> = None;
@@ -1959,6 +2091,13 @@ impl KoeStreamRuntime {
                                 let _ = &audio_monitor_enabled;
                                 let _ = &selected_audio_output_idx;
                             }
+                            #[cfg(any(target_os = "windows", target_os = "linux"))]
+                            dictation.push_phone_audio(
+                                &pcm,
+                                frame.sample_rate,
+                                frame.channels,
+                                gain,
+                            );
                             let rms = (compute_vu_rms(&pcm) * gain).clamp(0.0, 1.0);
                             audio_vu_bits.store(rms.to_bits(), Ordering::Relaxed);
                         }
@@ -2217,6 +2356,10 @@ impl KoeStreamRuntime {
                     packets_sent = st.packets_sent;
                     keyframe_requests = st.keyframe_requests;
                     total_bytes += st.bytes_sent;
+                }
+                if let Some(ctrl) = me.control_server.lock().await.as_ref() {
+                    keyframe_requests =
+                        keyframe_requests.saturating_add(ctrl.keyframe_signal_count());
                 }
                 if let Some(cli) = me.client_transport.lock().await.as_ref() {
                     let st = cli.stats();

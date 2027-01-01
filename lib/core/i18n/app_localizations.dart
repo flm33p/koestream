@@ -45,15 +45,34 @@ class AppLocalizations {
     return value;
   }
 
-  static Future<AppLocalizations> load(Locale locale) async {
+  static final Map<String, Map<String, String>> _loadedCache = {};
+
+  static Future<AppLocalizations> load(Locale locale) {
     final langCode = supportedLanguageCodes.contains(locale.languageCode)
         ? locale.languageCode
         : 'en';
+    final useCache = !kDebugMode || Platform.environment.containsKey('FLUTTER_TEST');
+    if (useCache) {
+      final cached = _loadedCache[langCode];
+      if (cached != null) {
+        return SynchronousFuture<AppLocalizations>(
+          AppLocalizations(Locale(langCode), cached),
+        );
+      }
+    }
+    return _loadFromAsset(langCode);
+  }
+
+  static Future<AppLocalizations> _loadFromAsset(String langCode) async {
     try {
-      final jsonString = await rootBundle
-          .loadString('lib/core/i18n/locales/$langCode.json');
+      final jsonString = await rootBundle.loadString(
+        'lib/core/i18n/locales/$langCode.json',
+        cache: false,
+      );
       final Map<String, dynamic> jsonMap = json.decode(jsonString);
-      return AppLocalizations.fromMap(Locale(langCode), jsonMap);
+      final strings = jsonMap.map((key, value) => MapEntry(key, value.toString()));
+      _loadedCache[langCode] = strings;
+      return AppLocalizations(Locale(langCode), strings);
     } catch (_) {
       return AppLocalizations(Locale(langCode), _fallbackEn);
     }
@@ -166,6 +185,8 @@ class AppPreferencesController extends ChangeNotifier {
       final theme = map['themeMode']?.toString();
       if (theme == 'light') {
         _themeMode = ThemeMode.light;
+      } else if (theme == 'system') {
+        _themeMode = ThemeMode.system;
       } else if (theme == 'dark') {
         _themeMode = ThemeMode.dark;
       }
@@ -180,7 +201,11 @@ class AppPreferencesController extends ChangeNotifier {
       await file.parent.create(recursive: true);
       final encoded = json.encode({
         'language': _overrideLocale?.languageCode ?? 'auto',
-        'themeMode': _themeMode == ThemeMode.light ? 'light' : 'dark',
+        'themeMode': switch (_themeMode) {
+          ThemeMode.light => 'light',
+          ThemeMode.system => 'system',
+          ThemeMode.dark => 'dark',
+        },
       });
       await file.writeAsString(encoded);
     } catch (_) {}

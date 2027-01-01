@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import '../i18n/app_localizations.dart';
+import '../updater/update_controller.dart';
 import 'koestream_client.dart';
 
 /// ChangeNotifier controller backing the Android Mobile Server UI.
@@ -23,6 +24,9 @@ class MobileController extends ChangeNotifier {
   String _activeUri = '';
   String _cipherSuite = '';
   int _connectedClients = 0;
+  int _lastActiveClients = 0;
+  BigInt _lastKeyframeRequests = BigInt.zero;
+  Timer? _keyframeRetryTimer;
   String? _lastError;
 
   StreamPreset _activePreset = StreamPreset.videoCall;
@@ -42,6 +46,9 @@ class MobileController extends ChangeNotifier {
   FfiClipboardNotice? _lastClipboardNotice;
   int _clipboardNoticeSeq = 0;
   FfiStreamTelemetry? _telemetry;
+  late final UpdateController updateController = UpdateController(
+    onPersist: (_, __) => unawaited(_saveSettings()),
+  );
 
   final List<StreamSubscription<dynamic>> _subs = [];
 
@@ -109,10 +116,26 @@ class MobileController extends ChangeNotifier {
       );
 
       _subs.add(backend.subscribeTelemetry().listen((t) {
+        final clientJoined = t.activeClients > _lastActiveClients;
+        final kfRequested = t.keyframeRequests > _lastKeyframeRequests;
+        _lastActiveClients = t.activeClients;
+        _lastKeyframeRequests = t.keyframeRequests;
+
         _telemetry = t;
         _connectedClients = t.activeClients;
         if (t.activeUri.isNotEmpty) _activeUri = t.activeUri;
         if (t.cipherSuite.isNotEmpty) _cipherSuite = t.cipherSuite;
+        if (_serverRunning && !_config.audioOnly && (clientJoined || kfRequested)) {
+          _requestNativeKeyFrame();
+          if (clientJoined) {
+            _keyframeRetryTimer?.cancel();
+            _keyframeRetryTimer = Timer(const Duration(milliseconds: 400), () {
+              if (_serverRunning && !_config.audioOnly) {
+                _requestNativeKeyFrame();
+              }
+            });
+          }
+        }
         if (_serverRunning) {
           final cap = backend.takeRemoteCaptureConfig();
           if (cap != null) {
@@ -177,6 +200,7 @@ class MobileController extends ChangeNotifier {
       _initialized = true;
       await _loadCustomPresets();
       await _loadSupportedVideoCodecs();
+      updateController.maybeAutoCheck();
       notifyListeners();
     } catch (e) {
       _lastError = e.toString();
@@ -339,6 +363,8 @@ class MobileController extends ChangeNotifier {
 
   Future<void> startServer() async {
     try {
+      _lastActiveClients = 0;
+      _lastKeyframeRequests = BigInt.zero;
       final uri = await backend.startMobileServer(config: _config);
       _activeUri = uri;
       _serverRunning = true;
@@ -350,6 +376,10 @@ class MobileController extends ChangeNotifier {
       _lastError = e.toString();
     }
     notifyListeners();
+  }
+
+  void _requestNativeKeyFrame() {
+    _nativeChannel.invokeMethod<void>('requestKeyFrame').catchError((_) {});
   }
 
   void _startNativeCapture() {
@@ -378,6 +408,10 @@ class MobileController extends ChangeNotifier {
   }
 
   Future<void> stopServer() async {
+    _keyframeRetryTimer?.cancel();
+    _keyframeRetryTimer = null;
+    _lastActiveClients = 0;
+    _lastKeyframeRequests = BigInt.zero;
     try {
       await backend.stopMobileServer();
       _nativeChannel.invokeMethod<void>('stopNativeCapture').catchError((_) {});
@@ -502,6 +536,21 @@ class MobileController extends ChangeNotifier {
   }
 
   /// Consumes any files or text shared to KoeStream via Android's Share Sheet.
+  Future<String?> consumePendingPairUri() async {
+    if (kIsWeb ||
+        !Platform.isAndroid ||
+        Platform.environment.containsKey('FLUTTER_TEST')) {
+      return null;
+    }
+    try {
+      final raw =
+          await _nativeChannel.invokeMethod<String>('consumePendingPairUri');
+      return (raw != null && raw.trim().isNotEmpty) ? raw.trim() : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<({List<String> files, String text})> consumeSharedItems() async {
     if (kIsWeb ||
         !Platform.isAndroid ||
@@ -550,6 +599,10 @@ class MobileController extends ChangeNotifier {
       if (map is! Map<String, dynamic>) return;
       _confirmIncomingTransfers =
           map['confirmIncomingTransfers'] as bool? ?? _confirmIncomingTransfers;
+      updateController.hydratePreferences(
+        autoCheckEnabled: map['autoCheckUpdates'] as bool?,
+        lastCheckIso: map['lastUpdateCheckIso']?.toString(),
+      );
       final presetIdx = (map['activePreset'] as num?)?.toInt();
       if (presetIdx != null &&
           presetIdx >= 0 &&
@@ -663,6 +716,8 @@ class MobileController extends ChangeNotifier {
       await file.parent.create(recursive: true);
       final encoded = json.encode({
         'confirmIncomingTransfers': _confirmIncomingTransfers,
+        'autoCheckUpdates': updateController.autoCheckEnabled,
+        'lastUpdateCheckIso': updateController.lastCheckAt?.toIso8601String(),
         'activePreset': _activePreset.index,
         'activeCustomPresetId': _activeCustomPresetId,
         'config': {
@@ -735,6 +790,9 @@ class MobileController extends ChangeNotifier {
 
   @override
   void dispose() {
+    _keyframeRetryTimer?.cancel();
+    _keyframeRetryTimer = null;
+    updateController.dispose();
     for (final s in _subs) {
       s.cancel();
     }

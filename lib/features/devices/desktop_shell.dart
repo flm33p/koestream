@@ -10,9 +10,11 @@ import 'package:window_manager/window_manager.dart';
 import '../../core/bridge/desktop_controller.dart';
 import '../../core/i18n/app_localizations.dart';
 import '../../core/theme/koestream_theme.dart';
+import '../av_monitor/audio_monitor_screen.dart';
 import '../av_monitor/av_monitor_screen.dart';
 import '../file_share/file_share_screen.dart';
 import '../settings/settings_screen.dart';
+import '../settings/virtual_mic_guide_dialog.dart';
 import 'devices_screen.dart';
 
 /// Modular Desktop application shell with 4 streamlined tabs:
@@ -43,16 +45,22 @@ class _DesktopShellState extends State<DesktopShell> {
   ListenerId? _audioMenuListenerId;
   MenuItem? _videoMenuItem;
   ListenerId? _videoMenuListenerId;
+  MenuItem? _dictationMenuItem;
+  ListenerId? _dictationMenuListenerId;
   MenuItem? _exitMenuItem;
   ListenerId? _exitMenuListenerId;
   bool _allowClose = false;
   bool? _lastTrayAudioMuted;
   bool? _lastTrayFreezeVideo;
+  bool? _lastTrayDictationListening;
   String? _lastTrayLocale;
   int _lastClipboardSeq = 0;
   int _lastCompletedTransferSeq = 0;
+  int _lastVirtualMicGuideSeq = 0;
   String? _promptedTransferId;
   Timer? _dropPollTimer;
+  Timer? _hotkeyPollTimer;
+  Timer? _windowBoundsTimer;
   ffi.Pointer<ffi.Uint8> Function()? _getDroppedPtr;
   int Function()? _getDroppedLen;
   void Function()? _clearDropped;
@@ -67,12 +75,17 @@ class _DesktopShellState extends State<DesktopShell> {
     super.initState();
     HardwareKeyboard.instance.addHandler(_handleKeyEvent);
     widget.controller.addListener(_onControllerStateChanged);
+    widget.controller.dictationController.addListener(_onControllerStateChanged);
     widget.prefsController.addListener(_onControllerStateChanged);
     widget.controller.initialize();
     if (_isDesktopHost) {
       _initWindowAndTray();
       if (Platform.isWindows) {
         _initWin32DropPoller();
+        _hotkeyPollTimer = Timer.periodic(
+          const Duration(milliseconds: 120),
+          (_) => widget.controller.dictationController.pollGlobalHotkey(),
+        );
       }
     }
   }
@@ -119,12 +132,20 @@ class _DesktopShellState extends State<DesktopShell> {
 
     final i18n = AppLocalizations.of(context);
     final colors = AppThemeColors.of(context);
-    await widget.controller.selectTab(2);
+    await widget.controller.selectTab(3);
     final err = await widget.controller.sendFiles(paths);
     if (!mounted) return;
+    final low = (err ?? '').toLowerCase();
+    final msg = err == null
+        ? i18n.tr('file_share_sent_notice')
+        : (low.contains('transfer_declined_by_peer') || low.contains('declined'))
+            ? i18n.tr('transfer_declined_notice')
+            : (low.contains('transfer cancelled') || low.contains('canceled'))
+                ? i18n.tr('transfer_cancelled_notice')
+                : err;
     ScaffoldMessenger.maybeOf(context)?.showSnackBar(
       SnackBar(
-        content: Text(err ?? i18n.tr('file_share_sent_notice')),
+        content: Text(msg),
         backgroundColor: err == null ? colors.pulseGreen : colors.coralRed,
       ),
     );
@@ -160,8 +181,23 @@ class _DesktopShellState extends State<DesktopShell> {
       }
     }
 
+    final guideSeq = widget.controller.firstConnectGuideSeq;
+    if (guideSeq != _lastVirtualMicGuideSeq) {
+      _lastVirtualMicGuideSeq = guideSeq;
+      if (!kIsWeb &&
+          Platform.isWindows &&
+          !Platform.environment.containsKey('FLUTTER_TEST')) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) {
+            VirtualMicGuideDialog.show(context, widget.controller);
+          }
+        });
+      }
+    }
+
     final active = widget.controller.activeTransfer;
     if (active != null &&
+        active.direction == 'receiving' &&
         active.state == 'awaiting_confirmation' &&
         active.transferId != _promptedTransferId) {
       _promptedTransferId = active.transferId;
@@ -261,16 +297,19 @@ class _DesktopShellState extends State<DesktopShell> {
     final i18n = AppLocalizations.of(context);
     final muted = widget.controller.audioMuted;
     final frozen = widget.controller.freezeVideo;
+    final dictating = widget.controller.dictationController.isListening;
     final lang = i18n.locale.languageCode;
 
     if (_lastTrayAudioMuted == muted &&
         _lastTrayFreezeVideo == frozen &&
+        _lastTrayDictationListening == dictating &&
         _lastTrayLocale == lang) {
       return;
     }
 
     _lastTrayAudioMuted = muted;
     _lastTrayFreezeVideo = frozen;
+    _lastTrayDictationListening = dictating;
     _lastTrayLocale = lang;
 
     try {
@@ -279,6 +318,9 @@ class _DesktopShellState extends State<DesktopShell> {
           i18n.tr(muted ? 'tray_unmute_audio' : 'tray_mute_audio');
       _videoMenuItem?.label =
           i18n.tr(frozen ? 'tray_show_video' : 'tray_hide_video');
+      _dictationMenuItem?.label = i18n.tr(
+        dictating ? 'tray_stop_dictation' : 'tray_start_dictation',
+      );
       _exitMenuItem?.label = i18n.tr('tray_quit');
       trayIcon.setContextMenu(menu);
     } catch (_) {}
@@ -332,6 +374,12 @@ class _DesktopShellState extends State<DesktopShell> {
       _videoMenuListenerId = null;
     }
     _videoMenuItem = null;
+    final dictItem = _dictationMenuItem;
+    if (dictItem != null && _dictationMenuListenerId != null) {
+      dictItem.removeListener(_dictationMenuListenerId!);
+      _dictationMenuListenerId = null;
+    }
+    _dictationMenuItem = null;
     final exitItem = _exitMenuItem;
     if (exitItem != null && _exitMenuListenerId != null) {
       exitItem.removeListener(_exitMenuListenerId!);
@@ -355,6 +403,25 @@ class _DesktopShellState extends State<DesktopShell> {
               window.hide();
             } else {
               _teardownTray();
+            }
+          } else if (event is WindowMaximizedEvent) {
+            widget.controller.updateWindowGeometry(maximized: true);
+          } else if (event is WindowRestoredEvent) {
+            widget.controller.updateWindowGeometry(maximized: false);
+          } else if (event is WindowResizedEvent) {
+            if (!window.isMaximized && !window.isMinimized) {
+              _windowBoundsTimer?.cancel();
+              _windowBoundsTimer = Timer(
+                const Duration(milliseconds: 400),
+                () {
+                  final sz = window.size;
+                  widget.controller.updateWindowGeometry(
+                    width: sz.width,
+                    height: sz.height,
+                    maximized: false,
+                  );
+                },
+              );
             }
           }
         });
@@ -418,6 +485,20 @@ class _DesktopShellState extends State<DesktopShell> {
           menu.addItem(videoItem);
         }
 
+        final dictItem = MenuItem.createWithLabelAndType(
+          'Start Dictation',
+          MenuItemType.normal,
+        );
+        if (dictItem != null) {
+          _dictationMenuItem = dictItem;
+          _dictationMenuListenerId = dictItem.addListener((event) {
+            if (event is MenuItemClickedEvent) {
+              unawaited(widget.controller.dictationController.toggleListening());
+            }
+          });
+          menu.addItem(dictItem);
+        }
+
         menu.addSeparator();
 
         final exitItem = MenuItem.createWithLabelAndType(
@@ -449,6 +530,10 @@ class _DesktopShellState extends State<DesktopShell> {
   }
 
   bool _handleKeyEvent(KeyEvent event) {
+    if (widget.controller.dictationShortcut.matches(event)) {
+      unawaited(widget.controller.dictationController.toggleListening());
+      return true;
+    }
     if (widget.controller.muteShortcut.matches(event)) {
       widget.controller.toggleMuteAudio();
       return true;
@@ -462,9 +547,13 @@ class _DesktopShellState extends State<DesktopShell> {
 
   @override
   void dispose() {
+    _windowBoundsTimer?.cancel();
+    _hotkeyPollTimer?.cancel();
     _dropPollTimer?.cancel();
     HardwareKeyboard.instance.removeHandler(_handleKeyEvent);
     widget.controller.removeListener(_onControllerStateChanged);
+    widget.controller.dictationController
+        .removeListener(_onControllerStateChanged);
     widget.prefsController.removeListener(_onControllerStateChanged);
     if (_isDesktopHost) {
       final window = _window;
@@ -553,7 +642,8 @@ class _DesktopShellState extends State<DesktopShell> {
         final body = switch (tab) {
           0 => DevicesScreen(controller: widget.controller),
           1 => AvMonitorScreen(controller: widget.controller),
-          2 => FileShareScreen(
+          2 => AudioMonitorScreen(controller: widget.controller),
+          3 => FileShareScreen(
               hasConnectedPeer: widget.controller.canShareFiles,
               peerLabel: widget.controller.fileShareTargetLabel,
               activeTransfer: widget.controller.activeTransfer,
@@ -588,120 +678,133 @@ class _DesktopShellState extends State<DesktopShell> {
                   color: colors.surface,
                   border: Border(right: BorderSide(color: colors.border)),
                 ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Padding(
-                      padding: EdgeInsets.fromLTRB(
-                        collapsed ? 8 : 18,
-                        16,
-                        collapsed ? 8 : 8,
-                        16,
-                      ),
-                      child: collapsed
-                          ? Center(
-                              child: IconButton(
-                                key: const Key('sidebar_toggle_btn'),
-                                tooltip: i18n.tr('sidebar_expand'),
-                                onPressed: widget.controller.toggleSidebar,
-                                icon: Icon(
-                                  Icons.chevron_right_rounded,
-                                  size: 20,
-                                  color: colors.textMuted,
-                                ),
-                              ),
-                            )
-                          : Row(
-                              children: [
-                                Icon(
-                                  Icons.graphic_eq_rounded,
-                                  size: 20,
-                                  color: colors.primaryAccent,
-                                ),
-                                const SizedBox(width: 8),
-                                Expanded(
-                                  child: Text(
-                                    i18n.tr('app_name'),
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      color: colors.textMain,
-                                      fontSize: 16,
-                                      fontWeight: KoeStreamTheme.weightW590,
-                                      letterSpacing: -0.2,
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    final showCompact = collapsed || constraints.maxWidth < 130;
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Padding(
+                          padding: EdgeInsets.fromLTRB(
+                            showCompact ? 8 : 18,
+                            16,
+                            showCompact ? 8 : 8,
+                            16,
+                          ),
+                          child: showCompact
+                              ? Center(
+                                  child: IconButton(
+                                    key: const Key('sidebar_toggle_btn'),
+                                    tooltip: i18n.tr('sidebar_expand'),
+                                    onPressed: widget.controller.toggleSidebar,
+                                    icon: Icon(
+                                      Icons.chevron_right_rounded,
+                                      size: 20,
+                                      color: colors.textMuted,
                                     ),
                                   ),
+                                )
+                              : Row(
+                                  children: [
+                                    Icon(
+                                      Icons.graphic_eq_rounded,
+                                      size: 20,
+                                      color: colors.primaryAccent,
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: Text(
+                                        i18n.tr('app_name'),
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          color: colors.textMain,
+                                          fontSize: 16,
+                                          fontWeight: KoeStreamTheme.weightW590,
+                                          letterSpacing: -0.2,
+                                        ),
+                                      ),
+                                    ),
+                                    IconButton(
+                                      key: const Key('sidebar_toggle_btn'),
+                                      tooltip: i18n.tr('sidebar_collapse'),
+                                      onPressed: widget.controller.toggleSidebar,
+                                      icon: Icon(
+                                        Icons.chevron_left_rounded,
+                                        size: 18,
+                                        color: colors.textMuted,
+                                      ),
+                                    ),
+                                  ],
                                 ),
-                                IconButton(
-                                  key: const Key('sidebar_toggle_btn'),
-                                  tooltip: i18n.tr('sidebar_collapse'),
-                                  onPressed: widget.controller.toggleSidebar,
-                                  icon: Icon(
-                                    Icons.chevron_left_rounded,
-                                    size: 18,
-                                    color: colors.textMuted,
+                        ),
+                        _navItem(
+                          context: context,
+                          index: 0,
+                          icon: Icons.devices_rounded,
+                          label: i18n.tr('nav_studio'),
+                          selected: tab == 0,
+                          collapsed: showCompact,
+                        ),
+                        _navItem(
+                          context: context,
+                          index: 1,
+                          icon: Icons.videocam_outlined,
+                          label: i18n.tr('nav_video'),
+                          selected: tab == 1,
+                          collapsed: showCompact,
+                        ),
+                        _navItem(
+                          context: context,
+                          index: 2,
+                          icon: Icons.mic_none_rounded,
+                          label: i18n.tr('nav_audio'),
+                          selected: tab == 2,
+                          collapsed: showCompact,
+                        ),
+                        _navItem(
+                          context: context,
+                          index: 3,
+                          icon: Icons.swap_horiz_rounded,
+                          label: i18n.tr('nav_file_share'),
+                          selected: tab == 3,
+                          collapsed: showCompact,
+                        ),
+                        _navItem(
+                          context: context,
+                          index: 4,
+                          icon: Icons.settings_outlined,
+                          label: i18n.tr('nav_settings'),
+                          selected: tab == 4,
+                          collapsed: showCompact,
+                        ),
+                        const Spacer(),
+                        Padding(
+                          padding: const EdgeInsets.all(14),
+                          child: showCompact
+                              ? Tooltip(
+                                  message:
+                                      widget.controller.identity?.fingerprint ??
+                                          'PQC Ready',
+                                  child: Icon(
+                                    Icons.verified_user_outlined,
+                                    size: 16,
+                                    color: colors.textAsh,
                                   ),
-                                ),
-                              ],
-                            ),
-                    ),
-                    _navItem(
-                      context: context,
-                      index: 0,
-                      icon: Icons.devices_rounded,
-                      label: i18n.tr('nav_studio'),
-                      selected: tab == 0,
-                      collapsed: collapsed,
-                    ),
-                    _navItem(
-                      context: context,
-                      index: 1,
-                      icon: Icons.monitor_heart_outlined,
-                      label: i18n.tr('nav_av_test'),
-                      selected: tab == 1,
-                      collapsed: collapsed,
-                    ),
-                    _navItem(
-                      context: context,
-                      index: 2,
-                      icon: Icons.swap_horiz_rounded,
-                      label: i18n.tr('nav_file_share'),
-                      selected: tab == 2,
-                      collapsed: collapsed,
-                    ),
-                    _navItem(
-                      context: context,
-                      index: 3,
-                      icon: Icons.settings_outlined,
-                      label: i18n.tr('nav_settings'),
-                      selected: tab == 3,
-                      collapsed: collapsed,
-                    ),
-                    const Spacer(),
-                    Padding(
-                      padding: const EdgeInsets.all(14),
-                      child: collapsed
-                          ? Tooltip(
-                              message:
+                                )
+                              : Text(
                                   widget.controller.identity?.fingerprint ??
                                       'PQC Ready',
-                              child: Icon(
-                                Icons.verified_user_outlined,
-                                size: 16,
-                                color: colors.textAsh,
-                              ),
-                            )
-                          : Text(
-                              widget.controller.identity?.fingerprint ??
-                                  'PQC Ready',
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontFamily: KoeStreamTheme.monoFontFamily,
-                                fontSize: 10,
-                                color: colors.textAsh,
-                              ),
-                            ),
-                    ),
-                  ],
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontFamily: KoeStreamTheme.monoFontFamily,
+                                    fontSize: 10,
+                                    color: colors.textAsh,
+                                  ),
+                                ),
+                        ),
+                      ],
+                    );
+                  },
                 ),
               ),
               Expanded(child: body),

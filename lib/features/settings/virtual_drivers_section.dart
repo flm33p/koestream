@@ -39,25 +39,61 @@ Future<void> showVoiceMeeterWingetConfirmDialog(
 /// Virtual Camera & Virtual Audio Driver status/management section in Settings.
 class VirtualDriversSection extends StatelessWidget {
   final FfiVirtualDriverStatus status;
-  final bool keepAlive;
-  final ValueChanged<bool> onKeepAliveChanged;
   final VoidCallback onRestartVcam;
   final VoidCallback onRescanAudio;
   final VoidCallback? onRegisterVcam;
   final VoidCallback? onOpenVbCable;
   final VoidCallback? onInstallVoiceMeeterWinget;
+  final VoidCallback? onOpenVirtualMicGuide;
 
   const VirtualDriversSection({
     super.key,
     required this.status,
-    required this.keepAlive,
-    required this.onKeepAliveChanged,
     required this.onRestartVcam,
     required this.onRescanAudio,
     this.onRegisterVcam,
     this.onOpenVbCable,
     this.onInstallVoiceMeeterWinget,
+    this.onOpenVirtualMicGuide,
   });
+
+  Widget _statusChip(
+    BuildContext context, {
+    required String label,
+    required Color color,
+  }) {
+    final colors = AppThemeColors.of(context);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      decoration: BoxDecoration(
+        color: colors.surface,
+        borderRadius: BorderRadius.circular(2),
+        border: Border.all(color: colors.border),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 6,
+            height: 6,
+            decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+          ),
+          const SizedBox(width: 6),
+          Flexible(
+            child: Text(
+              label,
+              overflow: TextOverflow.ellipsis,
+              style: KoeStreamTheme.mono(
+                context: context,
+                fontSize: 10.5,
+                color: colors.textBody,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -68,13 +104,32 @@ class VirtualDriversSection extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         KoeSectionHeader(title: i18n.tr('settings_drivers_title')),
-        KoeHairlineSwitch(
-          title: i18n.tr('vcam_keep_alive'),
-          subtitle: i18n.tr('vcam_keep_alive_desc'),
-          value: keepAlive,
-          onChanged: onKeepAliveChanged,
+        const SizedBox(height: 10),
+        Wrap(
+          spacing: 8,
+          runSpacing: 6,
+          children: [
+            _statusChip(
+              context,
+              label:
+                  '${i18n.tr(status.vcamAvailable ? 'av_status_vcam_active' : 'av_status_vcam_inactive')} · ${status.vcamBackendName}',
+              color: status.vcamAvailable ? colors.pulseGreen : colors.textAsh,
+            ),
+            _statusChip(
+              context,
+              label: status.virtualAudioAvailable
+                  ? i18n.tr(
+                      'settings_vmic_chip_ready',
+                      params: {'name': status.virtualAudioDeviceName},
+                    )
+                  : i18n.tr('settings_vmic_chip_missing'),
+              color: status.virtualAudioAvailable
+                  ? colors.pulseGreen
+                  : colors.textAsh,
+            ),
+          ],
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: 12),
         Wrap(
           spacing: 8,
           runSpacing: 8,
@@ -103,32 +158,17 @@ class VirtualDriversSection extends StatelessWidget {
               icon: const Icon(Icons.refresh_rounded, size: 15),
               label: Text(i18n.tr('settings_vmic_rescan')),
             ),
+            if (onOpenVirtualMicGuide != null)
+              OutlinedButton.icon(
+                key: const Key('open_vmic_guide_btn'),
+                onPressed: onOpenVirtualMicGuide,
+                icon: const Icon(Icons.help_outline_rounded, size: 15),
+                label: Text(i18n.tr('vmic_banner_guide_btn')),
+              ),
           ],
         ),
-        const SizedBox(height: 12),
-        Text(
-          'VCam: ${status.vcamBackendName} (${status.vcamAvailable ? "OK" : "Unavailable"})',
-          style: KoeStreamTheme.mono(
-            context: context,
-            fontSize: 11,
-            color: status.vcamAvailable ? colors.pulseGreen : colors.textMuted,
-          ),
-        ),
-        const SizedBox(height: 4),
-        Text(
-          status.virtualAudioAvailable
-              ? '${i18n.tr('settings_vmic_rescanned_found')}: ${status.virtualAudioDeviceName}'
-              : i18n.tr('settings_vmic_missing_title'),
-          style: TextStyle(
-            color: status.virtualAudioAvailable
-                ? colors.pulseGreen
-                : colors.textMuted,
-            fontSize: 12,
-            fontWeight: KoeStreamTheme.weightW510,
-          ),
-        ),
         if (!status.virtualAudioAvailable) ...[
-          const SizedBox(height: 4),
+          const SizedBox(height: 10),
           Text(
             i18n.tr('settings_vmic_missing_desc'),
             style: TextStyle(color: colors.textMuted, fontSize: 11),

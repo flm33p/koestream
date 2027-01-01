@@ -208,6 +208,18 @@ def write_version_files(version: str, build: int) -> None:
     CARGO_TOML_PATH.write_text(updated_cargo, encoding="utf-8")
     print(f"[+] Updated pubspec.yaml -> {version}+{build} and rust/Cargo.toml -> {version}")
 
+    app_version_dart = ROOT / "lib" / "core" / "version" / "app_version.dart"
+    if app_version_dart.exists():
+        dart_text = app_version_dart.read_text(encoding="utf-8")
+        dart_updated = re.sub(
+            r"(const String kKoeStreamAppVersion = ')([^']+)(';)",
+            rf"\g<1>{version}\g<3>",
+            dart_text,
+            count=1,
+        )
+        app_version_dart.write_text(dart_updated, encoding="utf-8")
+        print(f"[+] Updated lib/core/version/app_version.dart -> {version}")
+
     for site_file in (ROOT / "site" / "index.html", ROOT / "site" / "engineering.html"):
         if not site_file.exists():
             continue
@@ -1017,6 +1029,8 @@ def commit_and_tag(version: str, no_push: bool) -> None:
     files_to_add = ["pubspec.yaml", "rust/Cargo.toml", "CHANGELOG.md"]
     if (ROOT / "rust" / "Cargo.lock").exists():
         files_to_add.append("rust/Cargo.lock")
+    if (ROOT / "lib" / "core" / "version" / "app_version.dart").exists():
+        files_to_add.append("lib/core/version/app_version.dart")
     for rel_site in ("site/index.html", "site/engineering.html"):
         if (ROOT / rel_site).exists():
             files_to_add.append(rel_site)

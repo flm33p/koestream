@@ -4,6 +4,8 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import '../../features/settings/shortcuts_editor.dart';
+import '../stt/dictation_controller.dart';
+import '../updater/update_controller.dart';
 import 'koestream_client.dart';
 
 /// Single scenario specification for the automated real-device benchmark suite.
@@ -74,11 +76,24 @@ class DesktopController extends ChangeNotifier {
   bool _adbMissing = false;
   bool _requirePqcOverUsb = false;
   bool _sidebarCollapsed = false;
-  bool _minimizeToTray = true;
+  bool _minimizeToTray = false;
+  double? _windowWidth;
+  double? _windowHeight;
+  bool _windowMaximized = false;
   bool _autoConnectPaired = true;
   bool _vcamKeepAlive = true;
   bool _confirmIncomingTransfers = true;
+  bool _dismissedVirtualMicGuide = false;
+  bool _virtualMicGuideShownThisSession = false;
+  int _firstConnectGuideSeq = 0;
   bool _isConnecting = false;
+  late final UpdateController updateController = UpdateController(
+    onPersist: (_, __) => unawaited(_saveSettings()),
+  );
+  late final DictationController dictationController = DictationController(
+    backend: backend,
+    onPersist: () => unawaited(_saveSettings()),
+  );
   int _selectedTabIndex = 0;
 
   // Video transforms
@@ -101,6 +116,10 @@ class DesktopController extends ChangeNotifier {
   AppShortcutBinding freezeShortcut = const AppShortcutBinding(
     key: LogicalKeyboardKey.keyV,
     keyLabel: 'V',
+  );
+  AppShortcutBinding dictationShortcut = const AppShortcutBinding(
+    key: LogicalKeyboardKey.keyD,
+    keyLabel: 'D',
   );
 
   // Runtime state from Rust
@@ -138,8 +157,11 @@ class DesktopController extends ChangeNotifier {
   FfiClipboardNotice? _lastClipboardNotice;
   int _clipboardNoticeSeq = 0;
   String? _lastError;
+  bool _lastConnectRequiredPairing = false;
   String? _connectedEndpoint;
   String? _connectedDeviceId;
+  PeerVersionStatus? _peerVersionStatus;
+  bool _peerVersionBannerDismissed = false;
   bool _wasTelemetryConnected = false;
   Timer? _reconnectTimer;
   final Set<String> _suppressedAutoConnectIds = {};
@@ -174,6 +196,8 @@ class DesktopController extends ChangeNotifier {
   bool get autoConnectPaired => _autoConnectPaired;
   bool get vcamKeepAlive => _vcamKeepAlive;
   bool get confirmIncomingTransfers => _confirmIncomingTransfers;
+  bool get dismissedVirtualMicGuide => _dismissedVirtualMicGuide;
+  int get firstConnectGuideSeq => _firstConnectGuideSeq;
   int get selectedTabIndex => _selectedTabIndex;
   int get rotationQuarters => _rotationQuarters;
   bool get mirrorVideo => _mirrorVideo;
@@ -196,7 +220,10 @@ class DesktopController extends ChangeNotifier {
   FfiClipboardNotice? get lastClipboardNotice => _lastClipboardNotice;
   int get clipboardNoticeSeq => _clipboardNoticeSeq;
   String? get lastError => _lastError;
+  bool get lastConnectRequiredPairing => _lastConnectRequiredPairing;
   String? get connectedEndpoint => _connectedEndpoint;
+  PeerVersionStatus? get peerVersionStatus => _peerVersionStatus;
+  bool get peerVersionBannerDismissed => _peerVersionBannerDismissed;
   bool get isConnected => _telemetry.connected || _connectedEndpoint != null;
   bool get isBenchmarking => _isBenchmarking;
   int get benchmarkRemainingSecs => _benchmarkRemainingSecs;
@@ -242,6 +269,9 @@ class DesktopController extends ChangeNotifier {
           _benchLoss.add(t.packetLossPct);
         }
         if (t.connected) {
+          if (!_wasTelemetryConnected) {
+            _maybeTriggerVirtualMicGuide();
+          }
           _wasTelemetryConnected = true;
           _reconnectTimer?.cancel();
           _reconnectTimer = null;
@@ -250,6 +280,8 @@ class DesktopController extends ChangeNotifier {
           _wasTelemetryConnected = false;
           _connectedEndpoint = null;
           _connectedDeviceId = null;
+          _peerVersionStatus = null;
+          _peerVersionBannerDismissed = false;
           _latestPreviewFrame = null;
           if (_autoConnectPaired &&
               (droppedId == null ||
@@ -298,6 +330,8 @@ class DesktopController extends ChangeNotifier {
         notifyListeners();
       }));
       _initialized = true;
+      updateController.maybeAutoCheck();
+      unawaited(dictationController.initialize());
       notifyListeners();
     } catch (e) {
       _lastError = e.toString();
@@ -340,6 +374,21 @@ class DesktopController extends ChangeNotifier {
     return msg.contains('failed to invoke adb') ||
         msg.contains('program not found') ||
         msg.contains('no such file');
+  }
+
+  bool _isPairingRequiredError(Object e) {
+    final msg = e.toString().toLowerCase();
+    return msg.contains('pairing required') ||
+        msg.contains('not paired') ||
+        msg.contains('untrusted peer') ||
+        msg.contains('provide 6-digit pin');
+  }
+
+  void clearLastError() {
+    if (_lastError == null && !_lastConnectRequiredPairing) return;
+    _lastError = null;
+    _lastConnectRequiredPairing = false;
+    notifyListeners();
   }
 
   Future<void> refreshUsbDevices() async {
@@ -395,11 +444,12 @@ class DesktopController extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> connectUsb(
+  Future<bool> connectUsb(
     FfiAdbDevice? device, {
     bool? requirePqcOverride,
   }) async {
     _lastError = null;
+    _lastConnectRequiredPairing = false;
     notifyListeners();
     try {
       await backend.enableUsbAdbTunnel(
@@ -417,20 +467,32 @@ class DesktopController extends ChangeNotifier {
       _wasTelemetryConnected = false;
       _adbMissing = false;
       _connectedEndpoint = '127.0.0.1:8765';
+      _peerVersionStatus = backend.getPeerVersionStatus();
+      _peerVersionBannerDismissed = false;
+      await backend.setPreviewEnabled(enabled: _selectedTabIndex == 1);
+      _maybeTriggerVirtualMicGuide();
+      notifyListeners();
+      return true;
     } catch (e) {
       if (_isAdbMissingError(e)) {
         _adbMissing = true;
       }
-      final low = e.toString().toLowerCase();
-      if (low.contains('tls handshake eof') ||
-          low.contains('unexpected eof') ||
-          low.contains('connection refused')) {
-        _lastError = 'usb_server_not_running';
+      if (_isPairingRequiredError(e)) {
+        _lastConnectRequiredPairing = true;
+        _lastError = null;
       } else {
-        _lastError = e.toString();
+        final low = e.toString().toLowerCase();
+        if (low.contains('tls handshake eof') ||
+            low.contains('unexpected eof') ||
+            low.contains('connection refused')) {
+          _lastError = 'usb_server_not_running';
+        } else {
+          _lastError = e.toString();
+        }
       }
+      notifyListeners();
+      return false;
     }
-    notifyListeners();
   }
 
   Future<void> refreshTrustedPeers() async {
@@ -478,6 +540,7 @@ class DesktopController extends ChangeNotifier {
     if (_isConnecting) return false;
     _isConnecting = true;
     _lastError = null;
+    _lastConnectRequiredPairing = false;
     notifyListeners();
     try {
       await backend.connectToDevice(
@@ -503,10 +566,19 @@ class DesktopController extends ChangeNotifier {
         _suppressedAutoConnectIds.remove(resolvedId);
       }
       _trustedPeers = await backend.listTrustedPeers();
+      _peerVersionStatus = backend.getPeerVersionStatus();
+      _peerVersionBannerDismissed = false;
+      await backend.setPreviewEnabled(enabled: _selectedTabIndex == 1);
+      _maybeTriggerVirtualMicGuide();
       notifyListeners();
       return true;
     } catch (e) {
-      _lastError = e.toString();
+      if (_isPairingRequiredError(e)) {
+        _lastConnectRequiredPairing = true;
+        _lastError = null;
+      } else {
+        _lastError = e.toString();
+      }
       notifyListeners();
       return false;
     } finally {
@@ -537,7 +609,14 @@ class DesktopController extends ChangeNotifier {
     _wasTelemetryConnected = false;
     _connectedEndpoint = null;
     _connectedDeviceId = null;
+    _peerVersionStatus = null;
+    _peerVersionBannerDismissed = false;
     _latestPreviewFrame = null;
+    notifyListeners();
+  }
+
+  void dismissPeerVersionBanner() {
+    _peerVersionBannerDismissed = true;
     notifyListeners();
   }
 
@@ -1116,10 +1195,64 @@ if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
     return completer.future;
   }
 
+  void _maybeTriggerVirtualMicGuide() {
+    if (_driverStatus.virtualAudioAvailable ||
+        _dismissedVirtualMicGuide ||
+        _virtualMicGuideShownThisSession) {
+      return;
+    }
+    _virtualMicGuideShownThisSession = true;
+    _firstConnectGuideSeq++;
+  }
+
+  void setDismissedVirtualMicGuide(bool value) {
+    _dismissedVirtualMicGuide = value;
+    unawaited(_saveSettings());
+    notifyListeners();
+  }
+
+  /// Opens Windows Sound Settings (`ms-settings:sound`) for selecting virtual mic / Win + H default input.
+  Future<void> openWindowsSoundSettings() async {
+    if (kIsWeb ||
+        !Platform.isWindows ||
+        Platform.environment.containsKey('FLUTTER_TEST')) {
+      return;
+    }
+    try {
+      await Process.run('cmd', ['/c', 'start', '', 'ms-settings:sound']);
+    } catch (_) {}
+  }
+
   void setMinimizeToTray(bool value) {
     _minimizeToTray = value;
     unawaited(_saveSettings());
     notifyListeners();
+  }
+
+  void updateWindowGeometry({
+    double? width,
+    double? height,
+    bool? maximized,
+  }) {
+    var changed = false;
+    if (width != null && width > 0 && width.isFinite && width != _windowWidth) {
+      _windowWidth = width;
+      changed = true;
+    }
+    if (height != null &&
+        height > 0 &&
+        height.isFinite &&
+        height != _windowHeight) {
+      _windowHeight = height;
+      changed = true;
+    }
+    if (maximized != null && maximized != _windowMaximized) {
+      _windowMaximized = maximized;
+      changed = true;
+    }
+    if (changed) {
+      unawaited(_saveSettings());
+    }
   }
 
   void toggleSidebar() {
@@ -1226,6 +1359,16 @@ if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
     notifyListeners();
   }
 
+  void setDictationShortcut(AppShortcutBinding binding) {
+    dictationShortcut = binding;
+    dictationController.updateHotkeyBinding(
+      modifiers: binding.toWin32Modifiers(),
+      vk: binding.toWin32Vk(),
+    );
+    unawaited(_saveSettings());
+    notifyListeners();
+  }
+
   File? _settingsFile() {
     if (kIsWeb || Platform.environment.containsKey('FLUTTER_TEST')) {
       return null;
@@ -1263,6 +1406,10 @@ if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
       final map = json.decode(await file.readAsString());
       if (map is! Map<String, dynamic>) return;
       _minimizeToTray = map['minimizeToTray'] as bool? ?? _minimizeToTray;
+      _windowWidth = (map['windowWidth'] as num?)?.toDouble() ?? _windowWidth;
+      _windowHeight =
+          (map['windowHeight'] as num?)?.toDouble() ?? _windowHeight;
+      _windowMaximized = map['windowMaximized'] as bool? ?? _windowMaximized;
       _sidebarCollapsed =
           map['sidebarCollapsed'] as bool? ?? _sidebarCollapsed;
       _autoConnectPaired =
@@ -1270,6 +1417,16 @@ if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
       _vcamKeepAlive = map['vcamKeepAlive'] as bool? ?? _vcamKeepAlive;
       _confirmIncomingTransfers =
           map['confirmIncomingTransfers'] as bool? ?? _confirmIncomingTransfers;
+      _dismissedVirtualMicGuide =
+          map['dismissedVirtualMicGuide'] as bool? ?? _dismissedVirtualMicGuide;
+      updateController.hydratePreferences(
+        autoCheckEnabled: map['autoCheckUpdates'] as bool?,
+        lastCheckIso: map['lastUpdateCheckIso']?.toString(),
+      );
+      dictationController.hydratePreferences(
+        modelId: map['sttModelId']?.toString(),
+        typeIntoActiveWindow: map['sttTypeIntoActiveWindow'] as bool?,
+      );
       _requirePqcOverUsb =
           map['requirePqcOverUsb'] as bool? ?? _requirePqcOverUsb;
       _audioGainPct =
@@ -1283,6 +1440,12 @@ if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
       _coverPreview = map['coverPreview'] as bool? ?? _coverPreview;
       muteShortcut = _parseShortcut(map['muteShortcut'], muteShortcut);
       freezeShortcut = _parseShortcut(map['freezeShortcut'], freezeShortcut);
+      dictationShortcut =
+          _parseShortcut(map['dictationShortcut'], dictationShortcut);
+      dictationController.updateHotkeyBinding(
+        modifiers: dictationShortcut.toWin32Modifiers(),
+        vk: dictationShortcut.toWin32Vk(),
+      );
     } catch (_) {}
   }
 
@@ -1293,10 +1456,18 @@ if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
       await file.parent.create(recursive: true);
       final encoded = json.encode({
         'minimizeToTray': _minimizeToTray,
+        'windowWidth': _windowWidth,
+        'windowHeight': _windowHeight,
+        'windowMaximized': _windowMaximized,
         'sidebarCollapsed': _sidebarCollapsed,
         'autoConnectPaired': _autoConnectPaired,
         'vcamKeepAlive': _vcamKeepAlive,
         'confirmIncomingTransfers': _confirmIncomingTransfers,
+        'dismissedVirtualMicGuide': _dismissedVirtualMicGuide,
+        'autoCheckUpdates': updateController.autoCheckEnabled,
+        'lastUpdateCheckIso': updateController.lastCheckAt?.toIso8601String(),
+        'sttModelId': dictationController.selectedModelId,
+        'sttTypeIntoActiveWindow': dictationController.typeIntoActiveWindow,
         'requirePqcOverUsb': _requirePqcOverUsb,
         'audioGainPct': _audioGainPct,
         'selectedAudioOutputId': _selectedAudioOutputId,
@@ -1314,6 +1485,12 @@ if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
           'alt': freezeShortcut.alt,
           'shift': freezeShortcut.shift,
           'keyLabel': freezeShortcut.keyLabel,
+        },
+        'dictationShortcut': {
+          'ctrl': dictationShortcut.ctrl,
+          'alt': dictationShortcut.alt,
+          'shift': dictationShortcut.shift,
+          'keyLabel': dictationShortcut.keyLabel,
         },
       });
       await file.writeAsString(encoded);
@@ -1467,6 +1644,8 @@ if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
   void dispose() {
     _reconnectTimer?.cancel();
     _cancelBenchmark();
+    updateController.dispose();
+    dictationController.dispose();
     for (final s in _subs) {
       s.cancel();
     }

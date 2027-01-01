@@ -15,7 +15,9 @@ import android.os.Environment
 import android.provider.DocumentsContract
 import android.provider.MediaStore
 import android.provider.OpenableColumns
+import android.provider.Settings
 import android.view.WindowManager
+import androidx.core.content.FileProvider
 import com.koestream.media.NativeMediaBridge
 import com.koestream.media.NativeMediaEngine
 import com.koestream.security.AndroidKeystoreHelper
@@ -46,6 +48,7 @@ class MainActivity : FlutterActivity() {
     private val sharedLock = Any()
     private val pendingSharedPaths = mutableListOf<String>()
     private var pendingSharedText: String? = null
+    private var pendingPairUri: String? = null
 
     companion object {
         private const val REQ_PERMISSIONS = 1001
@@ -93,6 +96,51 @@ class MainActivity : FlutterActivity() {
                 when (call.method) {
                     "getAppFilesDir" -> {
                         result.success(applicationContext.filesDir.absolutePath)
+                    }
+                    "getAppCacheDir" -> {
+                        result.success(applicationContext.cacheDir.absolutePath)
+                    }
+                    "installApk" -> {
+                        val path = call.argument<String>("path")
+                        if (path.isNullOrBlank()) {
+                            result.success("error")
+                        } else {
+                            val apkFile = File(path)
+                            if (!apkFile.exists()) {
+                                result.success("error")
+                            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+                                !packageManager.canRequestPackageInstalls()
+                            ) {
+                                try {
+                                    val permIntent = Intent(
+                                        Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                                        Uri.parse("package:$packageName")
+                                    ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+                                    startActivity(permIntent)
+                                } catch (_: Exception) {}
+                                result.success("permission_required")
+                            } else {
+                                try {
+                                    val apkUri = FileProvider.getUriForFile(
+                                        this,
+                                        "$packageName.fileprovider",
+                                        apkFile
+                                    )
+                                    val installIntent = Intent(Intent.ACTION_VIEW).apply {
+                                        setDataAndType(
+                                            apkUri,
+                                            "application/vnd.android.package-archive"
+                                        )
+                                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                    }
+                                    startActivity(installIntent)
+                                    result.success("launched")
+                                } catch (_: Exception) {
+                                    result.success("error")
+                                }
+                            }
+                        }
                     }
                     "requestPermissions" -> {
                         val missing = missingMediaPermissions(needCamera = true, needAudio = true)
@@ -257,6 +305,14 @@ class MainActivity : FlutterActivity() {
                         }
                         result.success(map)
                     }
+                    "consumePendingPairUri" -> {
+                        val uri = synchronized(sharedLock) {
+                            val out = pendingPairUri
+                            pendingPairUri = null
+                            out
+                        }
+                        result.success(uri)
+                    }
                     else -> result.notImplemented()
                 }
             }
@@ -374,6 +430,16 @@ class MainActivity : FlutterActivity() {
     private fun extractSharedIntent(intent: Intent?) {
         if (intent == null) return
         val action = intent.action ?: return
+        if (action == Intent.ACTION_VIEW) {
+            val uri = intent.data?.toString()
+            if (!uri.isNullOrBlank() &&
+                (uri.startsWith("koestream://pair") ||
+                    uri.startsWith("https://koestream.flm33p.com/pair"))
+            ) {
+                synchronized(sharedLock) { pendingPairUri = uri }
+            }
+            return
+        }
         if (action == Intent.ACTION_SEND) {
             val text = intent.getStringExtra(Intent.EXTRA_TEXT)
             if (!text.isNullOrBlank()) {

@@ -8,6 +8,7 @@ import 'core/bridge/koestream_client.dart';
 import 'core/bridge/mobile_controller.dart';
 import 'core/i18n/app_localizations.dart';
 import 'core/theme/koestream_theme.dart';
+import 'core/window/window_bounds.dart';
 import 'features/devices/desktop_shell.dart';
 import 'features/mobile_server/mobile_server_screen.dart';
 
@@ -17,10 +18,20 @@ void main() async {
   if (!kIsWeb && (Platform.isWindows || Platform.isLinux || Platform.isMacOS)) {
     final window = WindowManager.instance.getCurrent();
     if (window != null) {
+      final workArea = queryDesktopWorkArea();
+      final saved = readSavedWindowBounds();
+      final plan = computeSafeWindowBounds(
+        workArea: workArea,
+        savedSize: saved.size,
+        savedMaximized: saved.maximized,
+      );
       window.title = 'KoeStream';
-      window.setSize(const Size(1280, 800).toNative(), false);
-      window.minimumSize = const Size(800, 600).toNative();
+      window.minimumSize = plan.minimumSize.toNative();
+      window.setSize(plan.size.toNative(), false);
       window.center();
+      if (plan.maximize) {
+        window.maximize();
+      }
       window.show();
       window.focus();
     }
