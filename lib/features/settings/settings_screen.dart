@@ -71,9 +71,7 @@ class SettingsScreen extends StatelessWidget {
                 value: controller.requirePqcOverUsb,
                 onChanged: controller.setRequirePqcOverUsb,
               ),
-              const SizedBox(height: 22),
-
-              KoeSectionHeader(title: i18n.tr('settings_transfers_section')),
+              Divider(color: colors.border, height: 1),
               KoeHairlineSwitch(
                 key: const Key('confirm_before_receiving_switch'),
                 title: i18n.tr('confirm_before_receiving_toggle'),
@@ -184,8 +182,6 @@ class SettingsScreen extends StatelessWidget {
 
               VirtualDriversSection(
                 status: controller.driverStatus,
-                keepAlive: controller.vcamKeepAlive,
-                onKeepAliveChanged: controller.setVcamKeepAlive,
                 onRestartVcam: () async {
                   await controller.restartVirtualCamera();
                   if (context.mounted) {

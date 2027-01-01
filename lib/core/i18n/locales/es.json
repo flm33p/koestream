@@ -400,5 +400,9 @@
   "video_tab_title": "Vídeo y Cámara Virtual",
   "audio_tab_title": "Audio y Dictado",
   "settings_shortcut_dictation": "Activar/detener dictado local",
-  "settings_appearance_section": "Apariencia e idioma"
+  "settings_appearance_section": "Apariencia e idioma",
+  "audio_mute_btn": "Silenciar",
+  "audio_unmute_btn": "Activar",
+  "settings_vmic_chip_ready": "Micro virtual: {name}",
+  "settings_vmic_chip_missing": "Micro virtual: Sin configurar"
 }

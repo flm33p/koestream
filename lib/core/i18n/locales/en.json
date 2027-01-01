@@ -400,5 +400,9 @@
   "video_tab_title": "Video & Virtual Camera",
   "audio_tab_title": "Audio & Dictation",
   "settings_shortcut_dictation": "Toggle local dictation",
-  "settings_appearance_section": "Appearance & Language"
+  "settings_appearance_section": "Appearance & Language",
+  "audio_mute_btn": "Mute",
+  "audio_unmute_btn": "Unmute",
+  "settings_vmic_chip_ready": "Virtual Mic: {name}",
+  "settings_vmic_chip_missing": "Virtual Mic: Not configured"
 }

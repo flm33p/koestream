@@ -51,11 +51,14 @@ class AppLocalizations {
     final langCode = supportedLanguageCodes.contains(locale.languageCode)
         ? locale.languageCode
         : 'en';
-    final cached = _loadedCache[langCode];
-    if (cached != null) {
-      return SynchronousFuture<AppLocalizations>(
-        AppLocalizations(Locale(langCode), cached),
-      );
+    final useCache = !kDebugMode || Platform.environment.containsKey('FLUTTER_TEST');
+    if (useCache) {
+      final cached = _loadedCache[langCode];
+      if (cached != null) {
+        return SynchronousFuture<AppLocalizations>(
+          AppLocalizations(Locale(langCode), cached),
+        );
+      }
     }
     return _loadFromAsset(langCode);
   }

@@ -98,7 +98,9 @@ class AudioVuControls extends StatelessWidget {
                 muted ? Icons.volume_off_rounded : Icons.volume_up_rounded,
                 size: 16,
               ),
-              label: Text(muted ? 'Unmute' : 'Mute'),
+              label: Text(
+                i18n.tr(muted ? 'audio_unmute_btn' : 'audio_mute_btn'),
+              ),
             ),
           ],
         ),

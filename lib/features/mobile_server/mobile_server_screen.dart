@@ -840,6 +840,32 @@ class _MobileServerScreenState extends State<MobileServerScreen>
                       ],
                     ),
                   ),
+                  const SizedBox(height: 10),
+                  KoeSectionHeader(
+                    title: i18n.tr('settings_language_section'),
+                  ),
+                  const SizedBox(height: 8),
+                  KoeHairlineStrip<String>(
+                    key: const Key('mobile_language_strip'),
+                    options: [
+                      KoeStripOption(
+                        value: 'auto',
+                        label: i18n.tr('lang_auto'),
+                      ),
+                      KoeStripOption(
+                        value: 'en',
+                        label: i18n.tr('lang_en'),
+                      ),
+                      KoeStripOption(
+                        value: 'es',
+                        label: i18n.tr('lang_es'),
+                      ),
+                    ],
+                    selected:
+                        widget.prefsController.overrideLocale?.languageCode ??
+                            'auto',
+                    onSelected: widget.prefsController.setLanguage,
+                  ),
                   const SizedBox(height: 14),
 
                   // Collapsible Advanced Accordion (100% of options preserved)

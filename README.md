@@ -97,6 +97,8 @@ All three protocols work in both **Open mode** (direct compatibility with OBS, V
 - **Always-on E2EE file & clipboard transfer** — send files, folders, or clipboard text directly between phone and PC over TLS 1.3 PQC with incoming confirmation.
 - **Auto-discovery & USB ADB tunnel** — mDNS, UDP beacons, subnet scan, and plug-and-play USB forwarding with brief Wi-Fi micro-drop auto-reconnect.
 - **Guided virtual drivers** — 1-click HKCU DirectShow virtual camera registration on Windows (no admin needed), `v4l2loopback` auto-discovery on Linux, and virtual audio setup helpers.
+- **Optional offline local dictation (Desktop)** — on-demand dynamic ONNX Runtime + MIT Moonshine Streaming Tiny (ES/EN, ~50 MB) verified with SHA-256, typing directly at the cursor with a customizable shortcut and zero VB-CABLE setup.
+- **In-app SHA-256 verified updates** — daily non-blocking release check against GitHub Releases with verified 1-click installation on Windows and Android, plus peer version mismatch awareness.
 - **Built for long calls** — foreground service with wake/Wi-Fi locks, OLED Black Curtain power-saver, up to 400% mic gain boost, custom hotkeys, system tray, and EN/ES UI.
 
 ---

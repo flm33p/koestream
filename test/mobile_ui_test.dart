@@ -164,10 +164,21 @@ void main() {
         .pop();
     await tester.pumpAndSettle();
 
-    // Paired devices row is tucked inside Configuration sheet (not on home screen)
+    // Paired devices row and Language strip are tucked inside Configuration sheet (not on home screen)
     expect(find.byKey(const Key('mobile_trusted_peers_row')), findsNothing);
     await tester.tap(find.byKey(const Key('mobile_advanced_config_row')));
     await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('mobile_language_strip')),
+      200,
+      scrollable: find
+          .descendant(
+            of: find.byType(ListView),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
+    expect(find.byKey(const Key('mobile_language_strip')), findsOneWidget);
     await tester.ensureVisible(
       find.byKey(const Key('mobile_trusted_peers_row')),
     );
