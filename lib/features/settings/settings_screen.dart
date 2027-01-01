@@ -211,10 +211,9 @@ class SettingsScreen extends StatelessWidget {
                 onOpenVbCable: controller.openVbCableDownloadPage,
                 onInstallVoiceMeeterWinget:
                     controller.launchVoiceMeeterWingetInstall,
-                onOpenVirtualMicGuide:
-                    (kDebugMode && !kIsWeb && Platform.isWindows)
-                        ? () => VirtualMicGuideDialog.show(context, controller)
-                        : null,
+                onOpenVirtualMicGuide: (!kIsWeb && Platform.isWindows)
+                    ? () => VirtualMicGuideDialog.show(context, controller)
+                    : null,
               ),
               const SizedBox(height: 22),
               KoeSectionHeader(title: i18n.tr('settings_updates_section')),

@@ -160,7 +160,7 @@ class VirtualDriversSection extends StatelessWidget {
             ),
             if (onOpenVirtualMicGuide != null)
               OutlinedButton.icon(
-                key: const Key('debug_open_vmic_guide_btn'),
+                key: const Key('open_vmic_guide_btn'),
                 onPressed: onOpenVirtualMicGuide,
                 icon: const Icon(Icons.help_outline_rounded, size: 15),
                 label: Text(i18n.tr('vmic_banner_guide_btn')),

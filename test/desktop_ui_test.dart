@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -95,6 +96,9 @@ void main() {
     expect(find.byKey(const Key('auto_connect_paired_switch')), findsOneWidget);
     expect(find.byKey(const Key('open_vbcable_btn')), findsOneWidget);
     expect(find.byKey(const Key('install_voicemeeter_winget_btn')), findsOneWidget);
+    if (Platform.isWindows) {
+      expect(find.byKey(const Key('open_vmic_guide_btn')), findsOneWidget);
+    }
     expect(find.byType(Switch), findsWidgets);
   });
 
@@ -330,27 +334,35 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.byKey(const Key('devices_vmic_banner')), findsOneWidget);
-    await tester.ensureVisible(find.byKey(const Key('devices_vmic_guide_btn')));
-    await tester.tap(find.byKey(const Key('devices_vmic_guide_btn')));
-    await tester.pumpAndSettle();
-    expect(find.byKey(const Key('virtual_mic_guide_dialog')), findsOneWidget);
+    if (Platform.isWindows) {
+      expect(find.byKey(const Key('devices_vmic_banner')), findsOneWidget);
+      await tester.ensureVisible(find.byKey(const Key('devices_vmic_guide_btn')));
+      await tester.tap(find.byKey(const Key('devices_vmic_guide_btn')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('virtual_mic_guide_dialog')), findsOneWidget);
 
-    await tester.tap(find.byKey(const Key('vmic_guide_dismiss_btn')));
-    await tester.pumpAndSettle();
-    expect(controller.dismissedVirtualMicGuide, isTrue);
-    expect(find.byKey(const Key('devices_vmic_banner')), findsNothing);
+      await tester.tap(find.byKey(const Key('vmic_guide_dismiss_btn')));
+      await tester.pumpAndSettle();
+      expect(controller.dismissedVirtualMicGuide, isTrue);
+      expect(find.byKey(const Key('devices_vmic_banner')), findsNothing);
+    }
 
     await tester.tap(find.text('Audio'));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('local_dictation_panel')), findsOneWidget);
     expect(find.byKey(const Key('stt_model_strip')), findsOneWidget);
     expect(find.byKey(const Key('stt_download_btn')), findsOneWidget);
-    expect(find.byKey(const Key('win_h_dictation_tip')), findsOneWidget);
-    // Win + H zero-download option is placed below LocalDictationPanel
-    final panelBottom = tester.getBottomLeft(find.byKey(const Key('local_dictation_panel'))).dy;
-    final winHTop = tester.getTopLeft(find.byKey(const Key('win_h_dictation_tip'))).dy;
-    expect(winHTop, greaterThan(panelBottom));
+    if (Platform.isWindows) {
+      expect(find.byKey(const Key('win_h_dictation_tip')), findsOneWidget);
+      // Win + H zero-download option is placed below LocalDictationPanel
+      final panelBottom =
+          tester.getBottomLeft(find.byKey(const Key('local_dictation_panel'))).dy;
+      final winHTop =
+          tester.getTopLeft(find.byKey(const Key('win_h_dictation_tip'))).dy;
+      expect(winHTop, greaterThan(panelBottom));
+    } else {
+      expect(find.byKey(const Key('win_h_dictation_tip')), findsNothing);
+    }
 
     await tester.ensureVisible(find.text('English (Tiny) · 49 MB'));
     await tester.tap(find.text('English (Tiny) · 49 MB'));
