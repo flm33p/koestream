@@ -678,128 +678,133 @@ class _DesktopShellState extends State<DesktopShell> {
                   color: colors.surface,
                   border: Border(right: BorderSide(color: colors.border)),
                 ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Padding(
-                      padding: EdgeInsets.fromLTRB(
-                        collapsed ? 8 : 18,
-                        16,
-                        collapsed ? 8 : 8,
-                        16,
-                      ),
-                      child: collapsed
-                          ? Center(
-                              child: IconButton(
-                                key: const Key('sidebar_toggle_btn'),
-                                tooltip: i18n.tr('sidebar_expand'),
-                                onPressed: widget.controller.toggleSidebar,
-                                icon: Icon(
-                                  Icons.chevron_right_rounded,
-                                  size: 20,
-                                  color: colors.textMuted,
-                                ),
-                              ),
-                            )
-                          : Row(
-                              children: [
-                                Icon(
-                                  Icons.graphic_eq_rounded,
-                                  size: 20,
-                                  color: colors.primaryAccent,
-                                ),
-                                const SizedBox(width: 8),
-                                Expanded(
-                                  child: Text(
-                                    i18n.tr('app_name'),
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      color: colors.textMain,
-                                      fontSize: 16,
-                                      fontWeight: KoeStreamTheme.weightW590,
-                                      letterSpacing: -0.2,
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    final showCompact = collapsed || constraints.maxWidth < 130;
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Padding(
+                          padding: EdgeInsets.fromLTRB(
+                            showCompact ? 8 : 18,
+                            16,
+                            showCompact ? 8 : 8,
+                            16,
+                          ),
+                          child: showCompact
+                              ? Center(
+                                  child: IconButton(
+                                    key: const Key('sidebar_toggle_btn'),
+                                    tooltip: i18n.tr('sidebar_expand'),
+                                    onPressed: widget.controller.toggleSidebar,
+                                    icon: Icon(
+                                      Icons.chevron_right_rounded,
+                                      size: 20,
+                                      color: colors.textMuted,
                                     ),
                                   ),
+                                )
+                              : Row(
+                                  children: [
+                                    Icon(
+                                      Icons.graphic_eq_rounded,
+                                      size: 20,
+                                      color: colors.primaryAccent,
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: Text(
+                                        i18n.tr('app_name'),
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          color: colors.textMain,
+                                          fontSize: 16,
+                                          fontWeight: KoeStreamTheme.weightW590,
+                                          letterSpacing: -0.2,
+                                        ),
+                                      ),
+                                    ),
+                                    IconButton(
+                                      key: const Key('sidebar_toggle_btn'),
+                                      tooltip: i18n.tr('sidebar_collapse'),
+                                      onPressed: widget.controller.toggleSidebar,
+                                      icon: Icon(
+                                        Icons.chevron_left_rounded,
+                                        size: 18,
+                                        color: colors.textMuted,
+                                      ),
+                                    ),
+                                  ],
                                 ),
-                                IconButton(
-                                  key: const Key('sidebar_toggle_btn'),
-                                  tooltip: i18n.tr('sidebar_collapse'),
-                                  onPressed: widget.controller.toggleSidebar,
-                                  icon: Icon(
-                                    Icons.chevron_left_rounded,
-                                    size: 18,
-                                    color: colors.textMuted,
+                        ),
+                        _navItem(
+                          context: context,
+                          index: 0,
+                          icon: Icons.devices_rounded,
+                          label: i18n.tr('nav_studio'),
+                          selected: tab == 0,
+                          collapsed: showCompact,
+                        ),
+                        _navItem(
+                          context: context,
+                          index: 1,
+                          icon: Icons.videocam_outlined,
+                          label: i18n.tr('nav_video'),
+                          selected: tab == 1,
+                          collapsed: showCompact,
+                        ),
+                        _navItem(
+                          context: context,
+                          index: 2,
+                          icon: Icons.mic_none_rounded,
+                          label: i18n.tr('nav_audio'),
+                          selected: tab == 2,
+                          collapsed: showCompact,
+                        ),
+                        _navItem(
+                          context: context,
+                          index: 3,
+                          icon: Icons.swap_horiz_rounded,
+                          label: i18n.tr('nav_file_share'),
+                          selected: tab == 3,
+                          collapsed: showCompact,
+                        ),
+                        _navItem(
+                          context: context,
+                          index: 4,
+                          icon: Icons.settings_outlined,
+                          label: i18n.tr('nav_settings'),
+                          selected: tab == 4,
+                          collapsed: showCompact,
+                        ),
+                        const Spacer(),
+                        Padding(
+                          padding: const EdgeInsets.all(14),
+                          child: showCompact
+                              ? Tooltip(
+                                  message:
+                                      widget.controller.identity?.fingerprint ??
+                                          'PQC Ready',
+                                  child: Icon(
+                                    Icons.verified_user_outlined,
+                                    size: 16,
+                                    color: colors.textAsh,
                                   ),
-                                ),
-                              ],
-                            ),
-                    ),
-                    _navItem(
-                      context: context,
-                      index: 0,
-                      icon: Icons.devices_rounded,
-                      label: i18n.tr('nav_studio'),
-                      selected: tab == 0,
-                      collapsed: collapsed,
-                    ),
-                    _navItem(
-                      context: context,
-                      index: 1,
-                      icon: Icons.videocam_outlined,
-                      label: i18n.tr('nav_video'),
-                      selected: tab == 1,
-                      collapsed: collapsed,
-                    ),
-                    _navItem(
-                      context: context,
-                      index: 2,
-                      icon: Icons.mic_none_rounded,
-                      label: i18n.tr('nav_audio'),
-                      selected: tab == 2,
-                      collapsed: collapsed,
-                    ),
-                    _navItem(
-                      context: context,
-                      index: 3,
-                      icon: Icons.swap_horiz_rounded,
-                      label: i18n.tr('nav_file_share'),
-                      selected: tab == 3,
-                      collapsed: collapsed,
-                    ),
-                    _navItem(
-                      context: context,
-                      index: 4,
-                      icon: Icons.settings_outlined,
-                      label: i18n.tr('nav_settings'),
-                      selected: tab == 4,
-                      collapsed: collapsed,
-                    ),
-                    const Spacer(),
-                    Padding(
-                      padding: const EdgeInsets.all(14),
-                      child: collapsed
-                          ? Tooltip(
-                              message:
+                                )
+                              : Text(
                                   widget.controller.identity?.fingerprint ??
                                       'PQC Ready',
-                              child: Icon(
-                                Icons.verified_user_outlined,
-                                size: 16,
-                                color: colors.textAsh,
-                              ),
-                            )
-                          : Text(
-                              widget.controller.identity?.fingerprint ??
-                                  'PQC Ready',
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontFamily: KoeStreamTheme.monoFontFamily,
-                                fontSize: 10,
-                                color: colors.textAsh,
-                              ),
-                            ),
-                    ),
-                  ],
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontFamily: KoeStreamTheme.monoFontFamily,
+                                    fontSize: 10,
+                                    color: colors.textAsh,
+                                  ),
+                                ),
+                        ),
+                      ],
+                    );
+                  },
                 ),
               ),
               Expanded(child: body),
