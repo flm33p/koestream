@@ -13,6 +13,7 @@ import '../../core/theme/koestream_theme.dart';
 import '../av_monitor/av_monitor_screen.dart';
 import '../file_share/file_share_screen.dart';
 import '../settings/settings_screen.dart';
+import '../settings/virtual_mic_guide_dialog.dart';
 import 'devices_screen.dart';
 
 /// Modular Desktop application shell with 4 streamlined tabs:
@@ -51,6 +52,7 @@ class _DesktopShellState extends State<DesktopShell> {
   String? _lastTrayLocale;
   int _lastClipboardSeq = 0;
   int _lastCompletedTransferSeq = 0;
+  int _lastVirtualMicGuideSeq = 0;
   String? _promptedTransferId;
   Timer? _dropPollTimer;
   Timer? _windowBoundsTimer;
@@ -166,6 +168,20 @@ class _DesktopShellState extends State<DesktopShell> {
             ),
           ),
         );
+      }
+    }
+
+    final guideSeq = widget.controller.firstConnectGuideSeq;
+    if (guideSeq != _lastVirtualMicGuideSeq) {
+      _lastVirtualMicGuideSeq = guideSeq;
+      if (!kIsWeb &&
+          Platform.isWindows &&
+          !Platform.environment.containsKey('FLUTTER_TEST')) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) {
+            VirtualMicGuideDialog.show(context, widget.controller);
+          }
+        });
       }
     }
 

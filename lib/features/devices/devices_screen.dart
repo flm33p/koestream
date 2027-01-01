@@ -1,9 +1,12 @@
+import 'dart:io';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../../core/bridge/desktop_controller.dart';
 import '../../core/bridge/koestream_client.dart';
 import '../../core/i18n/app_localizations.dart';
 import '../../core/theme/koe_hairline_controls.dart';
 import '../../core/theme/koestream_theme.dart';
+import '../settings/virtual_mic_guide_dialog.dart';
 import 'discovered_device_tile.dart';
 import 'manual_connect_dialog.dart';
 import 'qr_pairing_modal.dart';
@@ -223,6 +226,79 @@ class DevicesScreen extends StatelessWidget {
                       OutlinedButton(
                         onPressed: controller.disconnect,
                         child: Text(i18n.tr('desktop_disconnect_btn')),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+              if (!kIsWeb &&
+                  Platform.isWindows &&
+                  !controller.driverStatus.virtualAudioAvailable &&
+                  !controller.dismissedVirtualMicGuide) ...[
+                const SizedBox(height: 16),
+                Container(
+                  key: const Key('devices_vmic_banner'),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 12,
+                  ),
+                  decoration: BoxDecoration(
+                    color: colors.surface,
+                    border: Border(
+                      left: BorderSide(color: colors.primaryAccent, width: 2),
+                      top: BorderSide(color: colors.border),
+                      right: BorderSide(color: colors.border),
+                      bottom: BorderSide(color: colors.border),
+                    ),
+                  ),
+                  child: Wrap(
+                    spacing: 12,
+                    runSpacing: 8,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Icon(
+                        Icons.mic_none_rounded,
+                        size: 18,
+                        color: colors.primaryAccent,
+                      ),
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 520),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              i18n.tr('vmic_banner_title'),
+                              style: TextStyle(
+                                color: colors.textMain,
+                                fontSize: 12.5,
+                                fontWeight: KoeStreamTheme.weightW590,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              i18n.tr('vmic_banner_desc'),
+                              style: TextStyle(
+                                color: colors.textMuted,
+                                fontSize: 11.5,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      OutlinedButton.icon(
+                        key: const Key('devices_vmic_guide_btn'),
+                        onPressed: () =>
+                            VirtualMicGuideDialog.show(context, controller),
+                        icon: const Icon(Icons.menu_book_outlined, size: 15),
+                        label: Text(i18n.tr('vmic_banner_guide_btn')),
+                      ),
+                      TextButton(
+                        onPressed: () =>
+                            controller.setDismissedVirtualMicGuide(true),
+                        child: Text(
+                          i18n.tr('vmic_banner_hide_btn'),
+                          style: TextStyle(color: colors.textMuted),
+                        ),
                       ),
                     ],
                   ),

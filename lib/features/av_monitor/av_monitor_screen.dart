@@ -1,3 +1,5 @@
+import 'dart:io';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../../core/bridge/desktop_controller.dart';
 import '../../core/i18n/app_localizations.dart';
@@ -202,6 +204,8 @@ class AvMonitorScreen extends StatelessWidget {
                 onOpenVbCable: controller.openVbCableDownloadPage,
                 onInstallVoiceMeeterWinget:
                     controller.launchVoiceMeeterWingetInstall,
+                onOpenSoundSettings: controller.openWindowsSoundSettings,
+                showWinHDictationTip: !kIsWeb && Platform.isWindows,
               ),
             ],
           ),

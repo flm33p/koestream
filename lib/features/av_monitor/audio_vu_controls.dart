@@ -19,6 +19,8 @@ class AudioVuControls extends StatelessWidget {
   final ValueChanged<String?> onOutputSelected;
   final VoidCallback? onOpenVbCable;
   final VoidCallback? onInstallVoiceMeeterWinget;
+  final VoidCallback? onOpenSoundSettings;
+  final bool showWinHDictationTip;
 
   const AudioVuControls({
     super.key,
@@ -34,6 +36,8 @@ class AudioVuControls extends StatelessWidget {
     required this.onOutputSelected,
     this.onOpenVbCable,
     this.onInstallVoiceMeeterWinget,
+    this.onOpenSoundSettings,
+    this.showWinHDictationTip = false,
   });
 
   @override
@@ -156,6 +160,72 @@ class AudioVuControls extends StatelessWidget {
               ],
             ),
           ],
+        ],
+        if (showWinHDictationTip) ...[
+          const SizedBox(height: 14),
+          Container(
+            key: const Key('win_h_dictation_tip'),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            decoration: BoxDecoration(
+              color: colors.surface,
+              border: Border(
+                left: BorderSide(color: colors.signalTeal, width: 2),
+                top: BorderSide(color: colors.border),
+                right: BorderSide(color: colors.border),
+                bottom: BorderSide(color: colors.border),
+              ),
+            ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(
+                  Icons.keyboard_voice_outlined,
+                  size: 18,
+                  color: colors.signalTeal,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        i18n.tr('win_h_tip_title'),
+                        style: TextStyle(
+                          color: colors.textMain,
+                          fontSize: 12.5,
+                          fontWeight: KoeStreamTheme.weightW590,
+                        ),
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        i18n.tr('win_h_tip_desc'),
+                        style: TextStyle(
+                          color: colors.textMuted,
+                          fontSize: 11.5,
+                          height: 1.35,
+                        ),
+                      ),
+                      if (onOpenSoundSettings != null) ...[
+                        const SizedBox(height: 6),
+                        TextButton.icon(
+                          style: TextButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(horizontal: 6),
+                            minimumSize: const Size(0, 28),
+                          ),
+                          onPressed: onOpenSoundSettings,
+                          icon: const Icon(Icons.tune_rounded, size: 14),
+                          label: Text(
+                            i18n.tr('vmic_open_sound_settings_btn'),
+                            style: const TextStyle(fontSize: 11.5),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
         ],
       ],
     );

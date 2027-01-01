@@ -81,6 +81,9 @@ class DesktopController extends ChangeNotifier {
   bool _autoConnectPaired = true;
   bool _vcamKeepAlive = true;
   bool _confirmIncomingTransfers = true;
+  bool _dismissedVirtualMicGuide = false;
+  bool _virtualMicGuideShownThisSession = false;
+  int _firstConnectGuideSeq = 0;
   bool _isConnecting = false;
   int _selectedTabIndex = 0;
 
@@ -178,6 +181,8 @@ class DesktopController extends ChangeNotifier {
   bool get autoConnectPaired => _autoConnectPaired;
   bool get vcamKeepAlive => _vcamKeepAlive;
   bool get confirmIncomingTransfers => _confirmIncomingTransfers;
+  bool get dismissedVirtualMicGuide => _dismissedVirtualMicGuide;
+  int get firstConnectGuideSeq => _firstConnectGuideSeq;
   int get selectedTabIndex => _selectedTabIndex;
   int get rotationQuarters => _rotationQuarters;
   bool get mirrorVideo => _mirrorVideo;
@@ -247,6 +252,9 @@ class DesktopController extends ChangeNotifier {
           _benchLoss.add(t.packetLossPct);
         }
         if (t.connected) {
+          if (!_wasTelemetryConnected) {
+            _maybeTriggerVirtualMicGuide();
+          }
           _wasTelemetryConnected = true;
           _reconnectTimer?.cancel();
           _reconnectTimer = null;
@@ -439,6 +447,7 @@ class DesktopController extends ChangeNotifier {
       _adbMissing = false;
       _connectedEndpoint = '127.0.0.1:8765';
       await backend.setPreviewEnabled(enabled: _selectedTabIndex == 1);
+      _maybeTriggerVirtualMicGuide();
       notifyListeners();
       return true;
     } catch (e) {
@@ -535,6 +544,7 @@ class DesktopController extends ChangeNotifier {
       }
       _trustedPeers = await backend.listTrustedPeers();
       await backend.setPreviewEnabled(enabled: _selectedTabIndex == 1);
+      _maybeTriggerVirtualMicGuide();
       notifyListeners();
       return true;
     } catch (e) {
@@ -1153,6 +1163,34 @@ if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
     return completer.future;
   }
 
+  void _maybeTriggerVirtualMicGuide() {
+    if (_driverStatus.virtualAudioAvailable ||
+        _dismissedVirtualMicGuide ||
+        _virtualMicGuideShownThisSession) {
+      return;
+    }
+    _virtualMicGuideShownThisSession = true;
+    _firstConnectGuideSeq++;
+  }
+
+  void setDismissedVirtualMicGuide(bool value) {
+    _dismissedVirtualMicGuide = value;
+    unawaited(_saveSettings());
+    notifyListeners();
+  }
+
+  /// Opens Windows Sound Settings (`ms-settings:sound`) for selecting virtual mic / Win + H default input.
+  Future<void> openWindowsSoundSettings() async {
+    if (kIsWeb ||
+        !Platform.isWindows ||
+        Platform.environment.containsKey('FLUTTER_TEST')) {
+      return;
+    }
+    try {
+      await Process.run('cmd', ['/c', 'start', '', 'ms-settings:sound']);
+    } catch (_) {}
+  }
+
   void setMinimizeToTray(bool value) {
     _minimizeToTray = value;
     unawaited(_saveSettings());
@@ -1337,6 +1375,8 @@ if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
       _vcamKeepAlive = map['vcamKeepAlive'] as bool? ?? _vcamKeepAlive;
       _confirmIncomingTransfers =
           map['confirmIncomingTransfers'] as bool? ?? _confirmIncomingTransfers;
+      _dismissedVirtualMicGuide =
+          map['dismissedVirtualMicGuide'] as bool? ?? _dismissedVirtualMicGuide;
       _requirePqcOverUsb =
           map['requirePqcOverUsb'] as bool? ?? _requirePqcOverUsb;
       _audioGainPct =
@@ -1367,6 +1407,7 @@ if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
         'autoConnectPaired': _autoConnectPaired,
         'vcamKeepAlive': _vcamKeepAlive,
         'confirmIncomingTransfers': _confirmIncomingTransfers,
+        'dismissedVirtualMicGuide': _dismissedVirtualMicGuide,
         'requirePqcOverUsb': _requirePqcOverUsb,
         'audioGainPct': _audioGainPct,
         'selectedAudioOutputId': _selectedAudioOutputId,

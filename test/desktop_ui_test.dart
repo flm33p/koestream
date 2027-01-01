@@ -275,4 +275,59 @@ void main() {
     await tester.pumpAndSettle();
     expect(controller.selectedTabIndex, 2);
   });
+
+  testWidgets(
+      'Windows virtual mic guide opens from Devices banner and Win+H tip renders on A/V Monitor',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    final backend = FakeKoeStreamBackend();
+    final prefs = AppPreferencesController()..setLanguage('en');
+    final controller = DesktopController(backend: backend);
+    addTearDown(() {
+      controller.dispose();
+      prefs.dispose();
+      backend.dispose();
+    });
+
+    await controller.initialize();
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: KoeStreamTheme.dark(),
+        locale: const Locale('en'),
+        supportedLocales: AppLocalizations.supportedLocales,
+        localizationsDelegates: const [
+          AppLocalizations.delegate,
+          GlobalMaterialLocalizations.delegate,
+          GlobalWidgetsLocalizations.delegate,
+          GlobalCupertinoLocalizations.delegate,
+        ],
+        home: DesktopShell(
+          prefsController: prefs,
+          controller: controller,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('devices_vmic_banner')), findsOneWidget);
+    await tester.ensureVisible(find.byKey(const Key('devices_vmic_guide_btn')));
+    await tester.tap(find.byKey(const Key('devices_vmic_guide_btn')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('virtual_mic_guide_dialog')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('vmic_guide_dismiss_btn')));
+    await tester.pumpAndSettle();
+    expect(controller.dismissedVirtualMicGuide, isTrue);
+    expect(find.byKey(const Key('devices_vmic_banner')), findsNothing);
+
+    await tester.tap(find.text('Test Audio & Video'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('win_h_dictation_tip')), findsOneWidget);
+  });
 }
