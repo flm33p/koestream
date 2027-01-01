@@ -1602,6 +1602,20 @@ impl KoeStreamRuntime {
                 let peer_name = peer_label.clone();
                 let file_name = rel_name.clone();
                 let file_idx = idx as u32 + 1;
+                let _ = tx.send(Some(FfiTransferProgress {
+                    transfer_id: format!("tx-{idx}"),
+                    direction: "sending".to_string(),
+                    peer_name: peer_name.clone(),
+                    current_file_name: file_name.clone(),
+                    current_file_index: file_idx,
+                    total_files_count: total_files,
+                    transferred_bytes: 0,
+                    total_bytes,
+                    speed_bytes_per_sec: 0.0,
+                    state: "awaiting_confirmation".to_string(),
+                    saved_file_path: None,
+                    error_message: None,
+                }));
                 if let Err(e) = ft_cli
                     .send_file_in_batch_with_progress(
                         &path,

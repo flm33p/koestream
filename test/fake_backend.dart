@@ -288,6 +288,10 @@ class FakeKoeStreamBackend implements KoeStreamBackend {
     ));
   }
 
+  void emitTransferProgress(FfiTransferProgress? progress) {
+    _transferCtrl.add(progress);
+  }
+
   void dispose() {
     _telemetryCtrl.close();
     _previewCtrl.close();

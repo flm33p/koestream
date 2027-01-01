@@ -268,5 +268,11 @@ void main() {
     // Modal closed and Desktop automatically reconnected to the phone
     expect(find.byKey(const Key('qr_pairing_info_banner')), findsNothing);
     expect(controller.connectedEndpoint, '192.168.1.77:8765');
+
+    // Quick Send Files shortcut appears on active session banner and switches to File Share tab
+    expect(find.byKey(const Key('devices_quick_send_files_btn')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('devices_quick_send_files_btn')));
+    await tester.pumpAndSettle();
+    expect(controller.selectedTabIndex, 2);
   });
 }

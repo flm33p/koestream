@@ -213,6 +213,13 @@ class DevicesScreen extends StatelessWidget {
                           ],
                         ),
                       ),
+                      OutlinedButton.icon(
+                        key: const Key('devices_quick_send_files_btn'),
+                        onPressed: () => controller.selectTab(2),
+                        icon: const Icon(Icons.swap_horiz_rounded, size: 16),
+                        label: Text(i18n.tr('quick_send_files_btn')),
+                      ),
+                      const SizedBox(width: 8),
                       OutlinedButton(
                         onPressed: controller.disconnect,
                         child: Text(i18n.tr('desktop_disconnect_btn')),

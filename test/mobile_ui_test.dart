@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:koestream/core/bridge/koestream_client.dart';
 import 'package:koestream/core/bridge/mobile_controller.dart';
 import 'package:koestream/core/i18n/app_localizations.dart';
 import 'package:koestream/core/theme/koestream_theme.dart';
@@ -49,6 +50,8 @@ void main() {
 
     // Default preset is videoCall -> WebRTC Zero-Trust PQC shows lock icon (no E2EE text)
     expect(find.byKey(const Key('mobile_encrypted_lock_icon')), findsOneWidget);
+    expect(find.byKey(const Key('mobile_pair_qr_btn')), findsOneWidget);
+    expect(find.byKey(const Key('mobile_file_share_row')), findsOneWidget);
     expect(find.text('E2EE'), findsNothing);
     expect(find.byKey(const Key('mobile_config_sheet_btn')), findsNothing);
 
@@ -240,5 +243,65 @@ void main() {
     );
     await Future<void>.delayed(const Duration(milliseconds: 50));
     expect(invokedMethods, contains('requestKeyFrame'));
+  });
+
+  testWidgets(
+      'MobileServerScreen shows awaiting-acceptance banner for sender without opening incoming dialog',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(540, 1200);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    final backend = FakeKoeStreamBackend();
+    final prefs = AppPreferencesController()..setLanguage('en');
+    final controller = MobileController(backend: backend);
+    addTearDown(() {
+      controller.dispose();
+      prefs.dispose();
+      backend.dispose();
+    });
+
+    await controller.initialize();
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: KoeStreamTheme.dark(),
+        locale: const Locale('en'),
+        supportedLocales: AppLocalizations.supportedLocales,
+        localizationsDelegates: const [
+          AppLocalizations.delegate,
+          GlobalMaterialLocalizations.delegate,
+          GlobalWidgetsLocalizations.delegate,
+          GlobalCupertinoLocalizations.delegate,
+        ],
+        home: MobileServerScreen(
+          prefsController: prefs,
+          controller: controller,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    backend.emitTransferProgress(FfiTransferProgress(
+      transferId: 'tx-0',
+      direction: 'sending',
+      peerName: 'Studio PC',
+      currentFileName: 'photo.jpg',
+      currentFileIndex: 1,
+      totalFilesCount: 1,
+      transferredBytes: BigInt.zero,
+      totalBytes: BigInt.from(2048),
+      speedBytesPerSec: 0,
+      state: 'awaiting_confirmation',
+    ));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+
+    expect(controller.activeTransfer, isNotNull);
+    expect(find.byType(Text), findsWidgets);
+    expect(find.textContaining('Waiting for Studio PC to accept'), findsOneWidget);
+    expect(find.text('Accept & Download'), findsNothing);
   });
 }

@@ -123,9 +123,17 @@ class _DesktopShellState extends State<DesktopShell> {
     await widget.controller.selectTab(2);
     final err = await widget.controller.sendFiles(paths);
     if (!mounted) return;
+    final low = (err ?? '').toLowerCase();
+    final msg = err == null
+        ? i18n.tr('file_share_sent_notice')
+        : (low.contains('transfer_declined_by_peer') || low.contains('declined'))
+            ? i18n.tr('transfer_declined_notice')
+            : (low.contains('transfer cancelled') || low.contains('canceled'))
+                ? i18n.tr('transfer_cancelled_notice')
+                : err;
     ScaffoldMessenger.maybeOf(context)?.showSnackBar(
       SnackBar(
-        content: Text(err ?? i18n.tr('file_share_sent_notice')),
+        content: Text(msg),
         backgroundColor: err == null ? colors.pulseGreen : colors.coralRed,
       ),
     );
@@ -163,6 +171,7 @@ class _DesktopShellState extends State<DesktopShell> {
 
     final active = widget.controller.activeTransfer;
     if (active != null &&
+        active.direction == 'receiving' &&
         active.state == 'awaiting_confirmation' &&
         active.transferId != _promptedTransferId) {
       _promptedTransferId = active.transferId;

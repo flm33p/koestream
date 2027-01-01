@@ -317,6 +317,12 @@
   "usb_adb_winget_confirm_title": "Instalar Android Platform-Tools vía winget",
   "usb_adb_winget_confirm_body": "Se abrirá una terminal ejecutando:\n\nwinget install --id Google.PlatformTools -e\n\nTras instalarlo, pulsa «Comprobar USB».",
   "usb_server_not_running_hint": "Abre KoeStream en tu móvil y pulsa «Abrir Servidor» antes de conectar por USB.",
+  "mobile_scan_qr_btn": "Escanear QR PC",
+  "transfer_waiting_peer_accept": "Esperando aceptación en {peer}",
+  "transfer_declined_notice": "Transferencia rechazada por el otro dispositivo",
+  "transfer_cancelled_notice": "Transferencia cancelada",
+  "paired_pcs_count_one": "1 PC vinculado",
+  "paired_pcs_count_many": "{count} PCs vinculados",
   "sidebar_collapse": "Contraer barra lateral",
   "sidebar_expand": "Expandir barra lateral"
 }

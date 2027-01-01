@@ -66,12 +66,26 @@ class _FileShareScreenState extends State<FileShareScreen> {
     super.dispose();
   }
 
+  String _localizeTransferError(AppLocalizations i18n, String raw) {
+    final low = raw.toLowerCase();
+    if (low.contains('transfer_declined_by_peer') || low.contains('declined')) {
+      return i18n.tr('transfer_declined_notice');
+    }
+    if (low.contains('transfer cancelled') || low.contains('canceled')) {
+      return i18n.tr('transfer_cancelled_notice');
+    }
+    return raw;
+  }
+
   void _showResult(String? error, String successMessage) {
     if (!mounted) return;
+    final i18n = AppLocalizations.of(context);
     final colors = AppThemeColors.of(context);
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text(error ?? successMessage),
+        content: Text(
+          error == null ? successMessage : _localizeTransferError(i18n, error),
+        ),
         backgroundColor: error == null ? colors.pulseGreen : colors.coralRed,
       ),
     );

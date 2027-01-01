@@ -124,6 +124,7 @@ class _MobileServerScreenState extends State<MobileServerScreen>
 
     final active = widget.controller.activeTransfer;
     if (active != null &&
+        active.direction == 'receiving' &&
         active.state == 'awaiting_confirmation' &&
         active.transferId != _promptedTransferId) {
       _promptedTransferId = active.transferId;
@@ -1146,24 +1147,138 @@ class _MobileServerScreenState extends State<MobileServerScreen>
                                 ),
                               ),
 
+                            // Primary Quick Actions (Pairing & File Sharing)
+                            Padding(
+                              padding:
+                                  const EdgeInsets.fromLTRB(20, 8, 20, 14),
+                              child: Row(
+                                children: [
+                                  Expanded(
+                                    child: ctrl.trustedPeers.isEmpty
+                                        ? FilledButton.icon(
+                                            key: const Key('mobile_pair_qr_btn'),
+                                            style: FilledButton.styleFrom(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                horizontal: 12,
+                                                vertical: 14,
+                                              ),
+                                              shape: RoundedRectangleBorder(
+                                                borderRadius:
+                                                    BorderRadius.circular(2),
+                                              ),
+                                            ),
+                                            onPressed: _openQrScanner,
+                                            icon: const Icon(
+                                              Icons.qr_code_scanner_rounded,
+                                              size: 18,
+                                            ),
+                                            label: Text(
+                                              i18n.tr('mobile_scan_qr_btn'),
+                                              overflow: TextOverflow.ellipsis,
+                                            ),
+                                          )
+                                        : OutlinedButton.icon(
+                                            key: const Key('mobile_pair_qr_btn'),
+                                            style: OutlinedButton.styleFrom(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                horizontal: 12,
+                                                vertical: 14,
+                                              ),
+                                              shape: RoundedRectangleBorder(
+                                                borderRadius:
+                                                    BorderRadius.circular(2),
+                                              ),
+                                            ),
+                                            onPressed: _openQrScanner,
+                                            icon: const Icon(
+                                              Icons.qr_code_scanner_rounded,
+                                              size: 18,
+                                            ),
+                                            label: Text(
+                                              i18n.tr('mobile_scan_qr_btn'),
+                                              overflow: TextOverflow.ellipsis,
+                                            ),
+                                          ),
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: ctrl.trustedPeers.isNotEmpty
+                                        ? FilledButton.icon(
+                                            key: const Key(
+                                              'mobile_file_share_row',
+                                            ),
+                                            style: FilledButton.styleFrom(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                horizontal: 12,
+                                                vertical: 14,
+                                              ),
+                                              shape: RoundedRectangleBorder(
+                                                borderRadius:
+                                                    BorderRadius.circular(2),
+                                              ),
+                                            ),
+                                            onPressed: _openFileShareSheet,
+                                            icon: const Icon(
+                                              Icons.swap_horiz_rounded,
+                                              size: 18,
+                                            ),
+                                            label: Text(
+                                              i18n.tr('quick_send_files_btn'),
+                                              overflow: TextOverflow.ellipsis,
+                                            ),
+                                          )
+                                        : OutlinedButton.icon(
+                                            key: const Key(
+                                              'mobile_file_share_row',
+                                            ),
+                                            style: OutlinedButton.styleFrom(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                horizontal: 12,
+                                                vertical: 14,
+                                              ),
+                                              shape: RoundedRectangleBorder(
+                                                borderRadius:
+                                                    BorderRadius.circular(2),
+                                              ),
+                                            ),
+                                            onPressed: _openFileShareSheet,
+                                            icon: const Icon(
+                                              Icons.swap_horiz_rounded,
+                                              size: 18,
+                                            ),
+                                            label: Text(
+                                              i18n.tr('quick_send_files_btn'),
+                                              overflow: TextOverflow.ellipsis,
+                                            ),
+                                          ),
+                                  ),
+                                ],
+                              ),
+                            ),
+
                             Divider(color: colors.border, height: 1),
 
-                            // Flat Hairline Action Rows anchored to bottom thumb zone
-                            _actionRow(
-                              key: const Key('mobile_file_share_row'),
-                              context: context,
-                              icon: Icons.swap_horiz_rounded,
-                              title: i18n.tr('file_share_title'),
-                              subtitle: i18n.tr('file_share_mobile_subtitle'),
-                              onTap: _openFileShareSheet,
-                            ),
-                            Divider(color: colors.border, height: 1),
+                            // Secondary Hairline Action Rows anchored to bottom thumb zone
                             _actionRow(
                               key: const Key('mobile_trusted_peers_row'),
                               context: context,
                               icon: Icons.devices_rounded,
                               title: i18n.tr('paired_devices_btn'),
-                              subtitle: i18n.tr('paired_devices_subtitle'),
+                              subtitle: ctrl.trustedPeers.isEmpty
+                                  ? i18n.tr('paired_devices_subtitle')
+                                  : (ctrl.trustedPeers.length == 1
+                                      ? i18n.tr('paired_pcs_count_one')
+                                      : i18n.tr(
+                                          'paired_pcs_count_many',
+                                          params: {
+                                            'count':
+                                                '${ctrl.trustedPeers.length}',
+                                          },
+                                        )),
                               onTap: () => TrustedPeersSheet.show(
                                 context,
                                 peers: ctrl.trustedPeers,
