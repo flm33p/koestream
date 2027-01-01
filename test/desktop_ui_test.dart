@@ -84,6 +84,12 @@ void main() {
     await tester.tap(find.text('Settings'));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('change_dictation_shortcut_btn')), findsOneWidget);
+    expect(find.byKey(const Key('settings_theme_strip')), findsOneWidget);
+    expect(find.byKey(const Key('settings_language_strip')), findsOneWidget);
+    await tester.ensureVisible(find.text('Light'));
+    await tester.tap(find.text('Light'));
+    await tester.pumpAndSettle();
+    expect(prefs.themeMode, ThemeMode.light);
     expect(find.byKey(const Key('usb_require_pqc_switch')), findsOneWidget);
     expect(find.byKey(const Key('confirm_before_receiving_switch')), findsOneWidget);
     expect(find.byKey(const Key('auto_connect_paired_switch')), findsOneWidget);

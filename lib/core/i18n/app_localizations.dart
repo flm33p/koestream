@@ -182,6 +182,8 @@ class AppPreferencesController extends ChangeNotifier {
       final theme = map['themeMode']?.toString();
       if (theme == 'light') {
         _themeMode = ThemeMode.light;
+      } else if (theme == 'system') {
+        _themeMode = ThemeMode.system;
       } else if (theme == 'dark') {
         _themeMode = ThemeMode.dark;
       }
@@ -196,7 +198,11 @@ class AppPreferencesController extends ChangeNotifier {
       await file.parent.create(recursive: true);
       final encoded = json.encode({
         'language': _overrideLocale?.languageCode ?? 'auto',
-        'themeMode': _themeMode == ThemeMode.light ? 'light' : 'dark',
+        'themeMode': switch (_themeMode) {
+          ThemeMode.light => 'light',
+          ThemeMode.system => 'system',
+          ThemeMode.dark => 'dark',
+        },
       });
       await file.writeAsString(encoded);
     } catch (_) {}

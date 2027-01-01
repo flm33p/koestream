@@ -32,7 +32,6 @@ class SettingsScreen extends StatelessWidget {
         controller.dictationController,
       ]),
       builder: (context, _) {
-        final isDark = prefsController.themeMode == ThemeMode.dark;
         return SingleChildScrollView(
           padding: const EdgeInsets.all(24),
           child: Column(
@@ -66,15 +65,6 @@ class SettingsScreen extends StatelessWidget {
               ),
               Divider(color: colors.border, height: 1),
               KoeHairlineSwitch(
-                title: i18n.tr('settings_theme_label'),
-                subtitle: isDark ? i18n.tr('theme_dark') : i18n.tr('theme_light'),
-                value: isDark,
-                onChanged: (v) => prefsController.setThemeMode(
-                  v ? ThemeMode.dark : ThemeMode.light,
-                ),
-              ),
-              Divider(color: colors.border, height: 1),
-              KoeHairlineSwitch(
                 key: const Key('usb_require_pqc_switch'),
                 title: i18n.tr('usb_require_pqc_toggle'),
                 subtitle: i18n.tr('usb_require_pqc_desc'),
@@ -93,16 +83,92 @@ class SettingsScreen extends StatelessWidget {
               ),
               const SizedBox(height: 22),
 
-              KoeSectionHeader(title: i18n.tr('settings_language_section')),
+              KoeSectionHeader(title: i18n.tr('settings_appearance_section')),
               const SizedBox(height: 10),
-              KoeHairlineStrip<String>(
-                options: [
-                  KoeStripOption(value: 'auto', label: i18n.tr('lang_auto')),
-                  KoeStripOption(value: 'en', label: i18n.tr('lang_en')),
-                  KoeStripOption(value: 'es', label: i18n.tr('lang_es')),
-                ],
-                selected: prefsController.overrideLocale?.languageCode ?? 'auto',
-                onSelected: prefsController.setLanguage,
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  final themeBlock = Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Text(
+                        i18n.tr('settings_theme_label'),
+                        style: TextStyle(color: colors.textMuted, fontSize: 12),
+                      ),
+                      const SizedBox(height: 6),
+                      KoeHairlineStrip<ThemeMode>(
+                        key: const Key('settings_theme_strip'),
+                        options: [
+                          KoeStripOption(
+                            value: ThemeMode.system,
+                            label: i18n.tr('lang_auto'),
+                            icon: Icons.brightness_auto_outlined,
+                          ),
+                          KoeStripOption(
+                            value: ThemeMode.dark,
+                            label: i18n.tr('theme_dark'),
+                            icon: Icons.dark_mode_outlined,
+                          ),
+                          KoeStripOption(
+                            value: ThemeMode.light,
+                            label: i18n.tr('theme_light'),
+                            icon: Icons.light_mode_outlined,
+                          ),
+                        ],
+                        selected: prefsController.themeMode,
+                        onSelected: prefsController.setThemeMode,
+                      ),
+                    ],
+                  );
+                  final langBlock = Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Text(
+                        i18n.tr('settings_language_section'),
+                        style: TextStyle(color: colors.textMuted, fontSize: 12),
+                      ),
+                      const SizedBox(height: 6),
+                      KoeHairlineStrip<String>(
+                        key: const Key('settings_language_strip'),
+                        options: [
+                          KoeStripOption(
+                            value: 'auto',
+                            label: i18n.tr('lang_auto'),
+                          ),
+                          KoeStripOption(
+                            value: 'en',
+                            label: i18n.tr('lang_en'),
+                          ),
+                          KoeStripOption(
+                            value: 'es',
+                            label: i18n.tr('lang_es'),
+                          ),
+                        ],
+                        selected:
+                            prefsController.overrideLocale?.languageCode ??
+                                'auto',
+                        onSelected: prefsController.setLanguage,
+                      ),
+                    ],
+                  );
+                  if (constraints.maxWidth >= 720) {
+                    return Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(child: themeBlock),
+                        const SizedBox(width: 16),
+                        Expanded(child: langBlock),
+                      ],
+                    );
+                  }
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      themeBlock,
+                      const SizedBox(height: 14),
+                      langBlock,
+                    ],
+                  );
+                },
               ),
               const SizedBox(height: 22),
 

@@ -399,5 +399,6 @@
   "nav_audio": "Audio",
   "video_tab_title": "Video & Virtual Camera",
   "audio_tab_title": "Audio & Dictation",
-  "settings_shortcut_dictation": "Toggle local dictation"
+  "settings_shortcut_dictation": "Toggle local dictation",
+  "settings_appearance_section": "Appearance & Language"
 }
