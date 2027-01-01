@@ -60,6 +60,25 @@ class _MobileServerScreenState extends State<MobileServerScreen>
   }
 
   Future<void> _checkSharedIntent() async {
+    final pairUri = await widget.controller.consumePendingPairUri();
+    if (!mounted) return;
+    if (pairUri != null && pairUri.isNotEmpty) {
+      final i18n = AppLocalizations.of(context);
+      final colors = AppThemeColors.of(context);
+      final ok = await widget.controller.pairWithQrUri(pairUri);
+      if (!mounted) return;
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        SnackBar(
+          content: Text(
+            ok
+                ? i18n.tr('qr_paired_success')
+                : (widget.controller.lastError ?? i18n.tr('qr_invalid_code')),
+          ),
+          backgroundColor: ok ? colors.pulseGreen : colors.coralRed,
+        ),
+      );
+    }
+
     final shared = await widget.controller.consumeSharedItems();
     if (!mounted) return;
     if (shared.files.isEmpty && shared.text.isEmpty) return;

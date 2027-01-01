@@ -46,6 +46,7 @@ class MainActivity : FlutterActivity() {
     private val sharedLock = Any()
     private val pendingSharedPaths = mutableListOf<String>()
     private var pendingSharedText: String? = null
+    private var pendingPairUri: String? = null
 
     companion object {
         private const val REQ_PERMISSIONS = 1001
@@ -257,6 +258,14 @@ class MainActivity : FlutterActivity() {
                         }
                         result.success(map)
                     }
+                    "consumePendingPairUri" -> {
+                        val uri = synchronized(sharedLock) {
+                            val out = pendingPairUri
+                            pendingPairUri = null
+                            out
+                        }
+                        result.success(uri)
+                    }
                     else -> result.notImplemented()
                 }
             }
@@ -374,6 +383,16 @@ class MainActivity : FlutterActivity() {
     private fun extractSharedIntent(intent: Intent?) {
         if (intent == null) return
         val action = intent.action ?: return
+        if (action == Intent.ACTION_VIEW) {
+            val uri = intent.data?.toString()
+            if (!uri.isNullOrBlank() &&
+                (uri.startsWith("koestream://pair") ||
+                    uri.startsWith("https://koestream.flm33p.com/pair"))
+            ) {
+                synchronized(sharedLock) { pendingPairUri = uri }
+            }
+            return
+        }
         if (action == Intent.ACTION_SEND) {
             val text = intent.getStringExtra(Intent.EXTRA_TEXT)
             if (!text.isNullOrBlank()) {

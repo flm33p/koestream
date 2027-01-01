@@ -531,6 +531,21 @@ class MobileController extends ChangeNotifier {
   }
 
   /// Consumes any files or text shared to KoeStream via Android's Share Sheet.
+  Future<String?> consumePendingPairUri() async {
+    if (kIsWeb ||
+        !Platform.isAndroid ||
+        Platform.environment.containsKey('FLUTTER_TEST')) {
+      return null;
+    }
+    try {
+      final raw =
+          await _nativeChannel.invokeMethod<String>('consumePendingPairUri');
+      return (raw != null && raw.trim().isNotEmpty) ? raw.trim() : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<({List<String> files, String text})> consumeSharedItems() async {
     if (kIsWeb ||
         !Platform.isAndroid ||

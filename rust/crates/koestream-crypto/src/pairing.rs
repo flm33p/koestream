@@ -6,7 +6,15 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::CryptoError;
 
-const QR_PREFIX: &str = "koestream://pair?data=";
+const UNIVERSAL_QR_PREFIX: &str = "https://koestream.flm33p.com/pair#data=";
+const ACCEPTED_QR_PREFIXES: &[&str] = &[
+    "https://koestream.flm33p.com/pair#data=",
+    "https://koestream.flm33p.com/pair/#data=",
+    "https://koestream.flm33p.com/pair?data=",
+    "https://koestream.flm33p.com/pair/?data=",
+    "koestream://pair?data=",
+    "koestream://pair#data=",
+];
 
 fn default_version() -> u8 {
     2
@@ -56,21 +64,27 @@ impl QrPairingPayload {
         Ok(())
     }
 
-    /// Encodes this payload into a compact `koestream://pair?data=<base64url>` URI.
+    /// Encodes this payload into a universal HTTPS QR URI whose `#data=` fragment
+    /// is never sent to the remote web server.
     pub fn to_qr_uri(&self) -> Result<String, CryptoError> {
         self.validate()?;
         let json =
             serde_json::to_vec(self).map_err(|e| CryptoError::SerializationError(e.to_string()))?;
         let encoded = URL_SAFE_NO_PAD.encode(json);
-        Ok(format!("{QR_PREFIX}{encoded}"))
+        Ok(format!("{UNIVERSAL_QR_PREFIX}{encoded}"))
     }
 
-    /// Parses and validates a `koestream://pair?data=<base64url>` URI.
+    /// Parses and validates a universal HTTPS or legacy `koestream://pair` QR URI.
     pub fn parse_qr_uri(raw: &str) -> Result<Self, CryptoError> {
         let trimmed = raw.trim();
-        let data = trimmed.strip_prefix(QR_PREFIX).ok_or_else(|| {
-            CryptoError::InvalidQrPayload("URI must start with koestream://pair?data=".into())
-        })?;
+        let data = ACCEPTED_QR_PREFIXES
+            .iter()
+            .find_map(|prefix| trimmed.strip_prefix(prefix))
+            .ok_or_else(|| {
+                CryptoError::InvalidQrPayload(
+                    "URI must start with https://koestream.flm33p.com/pair#data= or koestream://pair?data=".into(),
+                )
+            })?;
         if data.is_empty() {
             return Err(CryptoError::InvalidQrPayload("empty data parameter".into()));
         }
@@ -117,4 +131,36 @@ pub(crate) fn decode_hex_32(input: &str, field: &str) -> Result<[u8; 32], Crypto
             expected: 32,
             actual: v.len(),
         })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample_payload() -> QrPairingPayload {
+        QrPairingPayload {
+            version: 2,
+            peer_id: "pc-1".into(),
+            computer_name: "Studio PC".into(),
+            local_ips: vec!["192.168.1.10".into()],
+            signaling_port: 8767,
+            x25519_pub_hex: "aa".repeat(32),
+            mlkem768_pub_hash_hex: "bb".repeat(32),
+            otp_token: "123456".into(),
+        }
+    }
+
+    #[test]
+    fn universal_and_legacy_qr_uris_round_trip() {
+        let payload = sample_payload();
+        let uri = payload.to_qr_uri().unwrap();
+        assert!(uri.starts_with("https://koestream.flm33p.com/pair#data="));
+        assert_eq!(QrPairingPayload::parse_qr_uri(&uri).unwrap(), payload);
+
+        let b64 = uri.split("#data=").nth(1).unwrap();
+        let legacy = format!("koestream://pair?data={b64}");
+        assert_eq!(QrPairingPayload::parse_qr_uri(&legacy).unwrap(), payload);
+        let slash = format!("https://koestream.flm33p.com/pair/#data={b64}");
+        assert_eq!(QrPairingPayload::parse_qr_uri(&slash).unwrap(), payload);
+    }
 }
