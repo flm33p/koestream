@@ -117,6 +117,10 @@ class DesktopController extends ChangeNotifier {
     key: LogicalKeyboardKey.keyV,
     keyLabel: 'V',
   );
+  AppShortcutBinding dictationShortcut = const AppShortcutBinding(
+    key: LogicalKeyboardKey.keyD,
+    keyLabel: 'D',
+  );
 
   // Runtime state from Rust
   FfiNodeIdentityInfo? _identity;
@@ -1355,6 +1359,16 @@ if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
     notifyListeners();
   }
 
+  void setDictationShortcut(AppShortcutBinding binding) {
+    dictationShortcut = binding;
+    dictationController.updateHotkeyBinding(
+      modifiers: binding.toWin32Modifiers(),
+      vk: binding.toWin32Vk(),
+    );
+    unawaited(_saveSettings());
+    notifyListeners();
+  }
+
   File? _settingsFile() {
     if (kIsWeb || Platform.environment.containsKey('FLUTTER_TEST')) {
       return null;
@@ -1427,6 +1441,12 @@ if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
       _coverPreview = map['coverPreview'] as bool? ?? _coverPreview;
       muteShortcut = _parseShortcut(map['muteShortcut'], muteShortcut);
       freezeShortcut = _parseShortcut(map['freezeShortcut'], freezeShortcut);
+      dictationShortcut =
+          _parseShortcut(map['dictationShortcut'], dictationShortcut);
+      dictationController.updateHotkeyBinding(
+        modifiers: dictationShortcut.toWin32Modifiers(),
+        vk: dictationShortcut.toWin32Vk(),
+      );
     } catch (_) {}
   }
 
@@ -1467,6 +1487,12 @@ if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
           'alt': freezeShortcut.alt,
           'shift': freezeShortcut.shift,
           'keyLabel': freezeShortcut.keyLabel,
+        },
+        'dictationShortcut': {
+          'ctrl': dictationShortcut.ctrl,
+          'alt': dictationShortcut.alt,
+          'shift': dictationShortcut.shift,
+          'keyLabel': dictationShortcut.keyLabel,
         },
       });
       await file.writeAsString(encoded);

@@ -59,11 +59,19 @@ void main() {
     await tester.tap(find.text('OK'));
     await tester.pumpAndSettle();
 
-    // Switching to A/V Monitor enables preview frames and shows VCam/Audio status strip
-    await tester.tap(find.text('Test Audio & Video'));
+    // Switching to Video enables preview frames and shows VCam status strip
+    await tester.tap(find.text('Video'));
     await tester.pumpAndSettle();
     expect(backend.previewEnabled, isTrue);
     expect(find.byKey(const Key('av_monitor_status_strip')), findsOneWidget);
+
+    // Switching to Audio disables preview frames and shows audio status strip + local dictation
+    await tester.tap(find.text('Audio'));
+    await tester.pumpAndSettle();
+    expect(backend.previewEnabled, isFalse);
+    expect(find.byKey(const Key('audio_monitor_status_strip')), findsOneWidget);
+    expect(find.byKey(const Key('local_dictation_panel')), findsOneWidget);
+    expect(find.byKey(const Key('stt_global_hotkey_switch')), findsNothing);
 
     // Switching to File Share disables preview frames and shows always-on PQC badge + inline clipboard composer
     await tester.tap(find.text('Share Files'));
@@ -72,9 +80,10 @@ void main() {
     expect(find.byKey(const Key('file_share_pqc_badge')), findsOneWidget);
     expect(find.byKey(const Key('clipboard_text_input')), findsOneWidget);
 
-    // Switching to Settings shows switches including USB security, confirmation, and auto-connect toggles
+    // Switching to Settings shows switches including USB security, confirmation, auto-connect, and dictation shortcut
     await tester.tap(find.text('Settings'));
     await tester.pumpAndSettle();
+    expect(find.byKey(const Key('change_dictation_shortcut_btn')), findsOneWidget);
     expect(find.byKey(const Key('usb_require_pqc_switch')), findsOneWidget);
     expect(find.byKey(const Key('confirm_before_receiving_switch')), findsOneWidget);
     expect(find.byKey(const Key('auto_connect_paired_switch')), findsOneWidget);
@@ -273,7 +282,7 @@ void main() {
     expect(find.byKey(const Key('devices_quick_send_files_btn')), findsOneWidget);
     await tester.tap(find.byKey(const Key('devices_quick_send_files_btn')));
     await tester.pumpAndSettle();
-    expect(controller.selectedTabIndex, 2);
+    expect(controller.selectedTabIndex, 3);
   });
 
   testWidgets(
@@ -326,12 +335,16 @@ void main() {
     expect(controller.dismissedVirtualMicGuide, isTrue);
     expect(find.byKey(const Key('devices_vmic_banner')), findsNothing);
 
-    await tester.tap(find.text('Test Audio & Video'));
+    await tester.tap(find.text('Audio'));
     await tester.pumpAndSettle();
-    expect(find.byKey(const Key('win_h_dictation_tip')), findsOneWidget);
     expect(find.byKey(const Key('local_dictation_panel')), findsOneWidget);
     expect(find.byKey(const Key('stt_model_strip')), findsOneWidget);
     expect(find.byKey(const Key('stt_download_btn')), findsOneWidget);
+    expect(find.byKey(const Key('win_h_dictation_tip')), findsOneWidget);
+    // Win + H zero-download option is placed below LocalDictationPanel
+    final panelBottom = tester.getBottomLeft(find.byKey(const Key('local_dictation_panel'))).dy;
+    final winHTop = tester.getTopLeft(find.byKey(const Key('win_h_dictation_tip'))).dy;
+    expect(winHTop, greaterThan(panelBottom));
 
     await tester.ensureVisible(find.text('English (Tiny) · 49 MB'));
     await tester.tap(find.text('English (Tiny) · 49 MB'));

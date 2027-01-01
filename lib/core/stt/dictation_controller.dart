@@ -36,6 +36,8 @@ class DictationController extends ChangeNotifier {
   bool _typeIntoActiveWindow = true;
   bool _globalHotkeyEnabled = true;
   bool _hotkeyRegistered = false;
+  int _hotkeyModifiers = 0x0003; // Ctrl + Alt
+  int _hotkeyVk = 0x44; // VK_D
   bool _runtimeInstalled = false;
   final Set<String> _installedModelIds = {};
   DictationState _state = DictationState.idle;
@@ -102,7 +104,10 @@ class DictationController extends ChangeNotifier {
     }
     _scanInstalledPacks();
     if (_globalHotkeyEnabled && isSelectedModelInstalled) {
-      _hotkeyRegistered = injector.registerGlobalHotkey();
+      _hotkeyRegistered = injector.registerGlobalHotkey(
+        modifiers: _hotkeyModifiers,
+        vk: _hotkeyVk,
+      );
     }
     notifyListeners();
   }
@@ -151,12 +156,28 @@ class DictationController extends ChangeNotifier {
   void setGlobalHotkeyEnabled(bool enabled) {
     _globalHotkeyEnabled = enabled;
     if (enabled && isSelectedModelInstalled) {
-      _hotkeyRegistered = injector.registerGlobalHotkey();
+      _hotkeyRegistered = injector.registerGlobalHotkey(
+        modifiers: _hotkeyModifiers,
+        vk: _hotkeyVk,
+      );
     } else if (!enabled && _hotkeyRegistered) {
       injector.unregisterGlobalHotkey();
       _hotkeyRegistered = false;
     }
     onPersist?.call();
+    notifyListeners();
+  }
+
+  /// Updates the Win32 global dictation hotkey binding and re-registers immediately when active.
+  void updateHotkeyBinding({required int modifiers, required int vk}) {
+    _hotkeyModifiers = modifiers;
+    _hotkeyVk = vk;
+    if (_globalHotkeyEnabled && isSelectedModelInstalled) {
+      _hotkeyRegistered = injector.registerGlobalHotkey(
+        modifiers: _hotkeyModifiers,
+        vk: _hotkeyVk,
+      );
+    }
     notifyListeners();
   }
 
@@ -213,7 +234,10 @@ class DictationController extends ChangeNotifier {
 
       await _ensureModelLoaded(model);
       if (_globalHotkeyEnabled && !_hotkeyRegistered) {
-        _hotkeyRegistered = injector.registerGlobalHotkey();
+        _hotkeyRegistered = injector.registerGlobalHotkey(
+          modifiers: _hotkeyModifiers,
+          vk: _hotkeyVk,
+        );
       }
       _state = DictationState.ready;
     } on SttDownloadException catch (e) {

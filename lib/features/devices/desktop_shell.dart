@@ -10,6 +10,7 @@ import 'package:window_manager/window_manager.dart';
 import '../../core/bridge/desktop_controller.dart';
 import '../../core/i18n/app_localizations.dart';
 import '../../core/theme/koestream_theme.dart';
+import '../av_monitor/audio_monitor_screen.dart';
 import '../av_monitor/av_monitor_screen.dart';
 import '../file_share/file_share_screen.dart';
 import '../settings/settings_screen.dart';
@@ -131,7 +132,7 @@ class _DesktopShellState extends State<DesktopShell> {
 
     final i18n = AppLocalizations.of(context);
     final colors = AppThemeColors.of(context);
-    await widget.controller.selectTab(2);
+    await widget.controller.selectTab(3);
     final err = await widget.controller.sendFiles(paths);
     if (!mounted) return;
     final low = (err ?? '').toLowerCase();
@@ -529,10 +530,7 @@ class _DesktopShellState extends State<DesktopShell> {
   }
 
   bool _handleKeyEvent(KeyEvent event) {
-    if (event is KeyDownEvent &&
-        event.logicalKey == LogicalKeyboardKey.keyD &&
-        HardwareKeyboard.instance.isControlPressed &&
-        HardwareKeyboard.instance.isAltPressed) {
+    if (widget.controller.dictationShortcut.matches(event)) {
       unawaited(widget.controller.dictationController.toggleListening());
       return true;
     }
@@ -644,7 +642,8 @@ class _DesktopShellState extends State<DesktopShell> {
         final body = switch (tab) {
           0 => DevicesScreen(controller: widget.controller),
           1 => AvMonitorScreen(controller: widget.controller),
-          2 => FileShareScreen(
+          2 => AudioMonitorScreen(controller: widget.controller),
+          3 => FileShareScreen(
               hasConnectedPeer: widget.controller.canShareFiles,
               peerLabel: widget.controller.fileShareTargetLabel,
               activeTransfer: widget.controller.activeTransfer,
@@ -746,25 +745,33 @@ class _DesktopShellState extends State<DesktopShell> {
                     _navItem(
                       context: context,
                       index: 1,
-                      icon: Icons.monitor_heart_outlined,
-                      label: i18n.tr('nav_av_test'),
+                      icon: Icons.videocam_outlined,
+                      label: i18n.tr('nav_video'),
                       selected: tab == 1,
                       collapsed: collapsed,
                     ),
                     _navItem(
                       context: context,
                       index: 2,
-                      icon: Icons.swap_horiz_rounded,
-                      label: i18n.tr('nav_file_share'),
+                      icon: Icons.mic_none_rounded,
+                      label: i18n.tr('nav_audio'),
                       selected: tab == 2,
                       collapsed: collapsed,
                     ),
                     _navItem(
                       context: context,
                       index: 3,
+                      icon: Icons.swap_horiz_rounded,
+                      label: i18n.tr('nav_file_share'),
+                      selected: tab == 3,
+                      collapsed: collapsed,
+                    ),
+                    _navItem(
+                      context: context,
+                      index: 4,
                       icon: Icons.settings_outlined,
                       label: i18n.tr('nav_settings'),
-                      selected: tab == 3,
+                      selected: tab == 4,
                       collapsed: collapsed,
                     ),
                     const Spacer(),

@@ -1,5 +1,3 @@
-import 'dart:io';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../core/i18n/app_localizations.dart';
@@ -13,11 +11,13 @@ import '../../core/theme/koestream_theme.dart';
 class LocalDictationPanel extends StatelessWidget {
   final DictationController controller;
   final bool isConnected;
+  final String shortcutLabel;
 
   const LocalDictationPanel({
     super.key,
     required this.controller,
     required this.isConnected,
+    required this.shortcutLabel,
   });
 
   String _statusLabel(AppLocalizations i18n, DictationController c) {
@@ -56,7 +56,6 @@ class LocalDictationPanel extends StatelessWidget {
   Widget build(BuildContext context) {
     final i18n = AppLocalizations.of(context);
     final colors = AppThemeColors.of(context);
-    final isWindows = !kIsWeb && Platform.isWindows;
 
     return ListenableBuilder(
       listenable: controller,
@@ -235,7 +234,10 @@ class LocalDictationPanel extends StatelessWidget {
                     ),
                     Text(
                       isConnected || controller.isListening
-                          ? i18n.tr('stt_shortcut_hint')
+                          ? i18n.tr(
+                              'stt_shortcut_hint',
+                              params: {'shortcut': shortcutLabel},
+                            )
                           : i18n.tr('stt_connect_phone_hint'),
                       style: TextStyle(
                         color: colors.textMuted,
@@ -252,16 +254,6 @@ class LocalDictationPanel extends StatelessWidget {
                   value: controller.typeIntoActiveWindow,
                   onChanged: controller.setTypeIntoActiveWindow,
                 ),
-                if (isWindows) ...[
-                  Divider(color: colors.border, height: 1),
-                  KoeHairlineSwitch(
-                    key: const Key('stt_global_hotkey_switch'),
-                    title: i18n.tr('stt_global_hotkey_title'),
-                    subtitle: i18n.tr('stt_global_hotkey_desc'),
-                    value: controller.globalHotkeyEnabled,
-                    onChanged: controller.setGlobalHotkeyEnabled,
-                  ),
-                ],
                 const SizedBox(height: 10),
                 Container(
                   key: const Key('stt_transcript_box'),

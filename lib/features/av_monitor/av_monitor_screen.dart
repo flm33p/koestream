@@ -1,15 +1,11 @@
-import 'dart:io';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../../core/bridge/desktop_controller.dart';
 import '../../core/i18n/app_localizations.dart';
 import '../../core/theme/koestream_theme.dart';
-import 'audio_vu_controls.dart';
 import 'benchmark_suite_dialog.dart';
 import 'live_preview_surface.dart';
-import 'local_dictation_panel.dart';
 
-/// Desktop A/V Test Monitor tab with VCam/Audio status strip and quick Disconnect.
+/// Desktop Video / Virtual Camera monitor tab.
 class AvMonitorScreen extends StatelessWidget {
   final DesktopController controller;
 
@@ -50,31 +46,6 @@ class AvMonitorScreen extends StatelessWidget {
     );
   }
 
-  String _audioStatusLabel(AppLocalizations i18n, DesktopController c) {
-    if (c.audioMuted) return i18n.tr('av_status_audio_muted');
-    if (c.monitorOnSpeakers) return i18n.tr('av_status_audio_speakers');
-    final outputs = c.driverStatus.audioOutputs;
-    if (c.selectedAudioOutputId != null) {
-      for (final d in outputs) {
-        if (d.id == c.selectedAudioOutputId) {
-          return 'Audio: ${d.name}';
-        }
-      }
-    }
-    if (c.driverStatus.virtualAudioAvailable &&
-        c.driverStatus.virtualAudioDeviceName.isNotEmpty) {
-      return 'Audio: ${c.driverStatus.virtualAudioDeviceName}';
-    }
-    return i18n.tr('av_status_audio_none');
-  }
-
-  Color _audioStatusColor(AppThemeColors colors, DesktopController c) {
-    if (c.audioMuted) return colors.coralRed;
-    if (c.monitorOnSpeakers) return colors.primaryAccent;
-    if (c.driverStatus.virtualAudioAvailable) return colors.pulseGreen;
-    return colors.textAsh;
-  }
-
   @override
   Widget build(BuildContext context) {
     final i18n = AppLocalizations.of(context);
@@ -93,7 +64,7 @@ class AvMonitorScreen extends StatelessWidget {
                 children: [
                   Expanded(
                     child: Text(
-                      i18n.tr('av_test_title'),
+                      i18n.tr('video_tab_title'),
                       style: TextStyle(
                         color: colors.textMain,
                         fontSize: 20,
@@ -146,11 +117,6 @@ class AvMonitorScreen extends StatelessWidget {
                     ),
                     color: vcamOk ? colors.pulseGreen : colors.textAsh,
                   ),
-                  _statusChip(
-                    context,
-                    label: _audioStatusLabel(i18n, controller),
-                    color: _audioStatusColor(colors, controller),
-                  ),
                 ],
               ),
               if (!controller.isConnected) ...[
@@ -189,29 +155,6 @@ class AvMonitorScreen extends StatelessWidget {
                 onToggleMirror: controller.toggleMirror,
                 onToggleFreeze: controller.toggleFreeze,
                 onToggleCover: controller.toggleCoverPreview,
-              ),
-              const SizedBox(height: 20),
-              AudioVuControls(
-                vuRms: controller.telemetry.audioVuRms,
-                gainPct: controller.audioGainPct,
-                muted: controller.audioMuted,
-                monitorOnSpeakers: controller.monitorOnSpeakers,
-                driverStatus: controller.driverStatus,
-                selectedOutputId: controller.selectedAudioOutputId,
-                onGainChanged: controller.setAudioGain,
-                onToggleMute: controller.toggleMuteAudio,
-                onMonitorChanged: controller.toggleMonitorOnSpeakers,
-                onOutputSelected: controller.selectAudioOutput,
-                onOpenVbCable: controller.openVbCableDownloadPage,
-                onInstallVoiceMeeterWinget:
-                    controller.launchVoiceMeeterWingetInstall,
-                onOpenSoundSettings: controller.openWindowsSoundSettings,
-                showWinHDictationTip: !kIsWeb && Platform.isWindows,
-              ),
-              const SizedBox(height: 20),
-              LocalDictationPanel(
-                controller: controller.dictationController,
-                isConnected: controller.isConnected,
               ),
             ],
           ),

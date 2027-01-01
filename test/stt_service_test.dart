@@ -12,14 +12,18 @@ class _FakeTextInjector implements DesktopTextInjector {
   bool foreground = false;
   int hotkeyPresses = 0;
   bool registered = false;
+  int? lastModifiers;
+  int? lastVk;
   final List<String> injectedTexts = [];
 
   @override
   bool get supportsGlobalHotkey => true;
 
   @override
-  bool registerGlobalHotkey() {
+  bool registerGlobalHotkey({int modifiers = 0x0003, int vk = 0x44}) {
     registered = true;
+    lastModifiers = modifiers;
+    lastVk = vk;
     return true;
   }
 
@@ -212,6 +216,11 @@ void main() {
     injector.hotkeyPresses = 1;
     await controller.pollGlobalHotkey();
     expect(controller.isListening, isFalse);
+
+    // Custom hotkey binding re-registers with updated Win32 modifiers and VK.
+    controller.updateHotkeyBinding(modifiers: 0x0006, vk: 0x48); // Ctrl+Shift+H
+    expect(injector.lastModifiers, 0x0006);
+    expect(injector.lastVk, 0x48);
 
     // Error propagation.
     backend.sttLastError = 'boom';

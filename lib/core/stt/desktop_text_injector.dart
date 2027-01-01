@@ -7,7 +7,7 @@ import 'package:flutter/services.dart';
 /// Abstraction for OS global hotkey registration and Unicode text typing into the active app.
 abstract class DesktopTextInjector {
   bool get supportsGlobalHotkey;
-  bool registerGlobalHotkey();
+  bool registerGlobalHotkey({int modifiers = 0x0003, int vk = 0x44});
   void unregisterGlobalHotkey();
   int takeHotkeyPresses();
   bool isAppForeground();
@@ -19,10 +19,6 @@ abstract class DesktopTextInjector {
 
 /// Win32 (`RegisterHotKey` + `SendInput`) / Linux (`wtype`/`xdotool`) text injector.
 class NativeDesktopTextInjector implements DesktopTextInjector {
-  // Ctrl (0x0002) | Alt (0x0001) + VK_D (0x44)
-  static const int _modAltCtrl = 0x0001 | 0x0002;
-  static const int _vkD = 0x44;
-
   int Function(int, int)? _regHotkey;
   void Function()? _unregHotkey;
   int Function()? _takePresses;
@@ -62,11 +58,11 @@ class NativeDesktopTextInjector implements DesktopTextInjector {
   bool get supportsGlobalHotkey => _isRealWindows;
 
   @override
-  bool registerGlobalHotkey() {
+  bool registerGlobalHotkey({int modifiers = 0x0003, int vk = 0x44}) {
     _ensureBound();
     final fn = _regHotkey;
     if (fn == null) return false;
-    return fn(_modAltCtrl, _vkD) != 0;
+    return fn(modifiers, vk) != 0;
   }
 
   @override

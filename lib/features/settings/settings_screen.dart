@@ -1,3 +1,5 @@
+import 'dart:io';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../core/bridge/desktop_controller.dart';
@@ -26,7 +28,11 @@ class SettingsScreen extends StatelessWidget {
     final colors = AppThemeColors.of(context);
 
     return ListenableBuilder(
-      listenable: Listenable.merge([prefsController, controller]),
+      listenable: Listenable.merge([
+        prefsController,
+        controller,
+        controller.dictationController,
+      ]),
       builder: (context, _) {
         final isDark = prefsController.themeMode == ThemeMode.dark;
         return SingleChildScrollView(
@@ -105,8 +111,16 @@ class SettingsScreen extends StatelessWidget {
               ShortcutsEditor(
                 muteShortcut: controller.muteShortcut,
                 freezeShortcut: controller.freezeShortcut,
+                dictationShortcut: controller.dictationShortcut,
                 onMuteChanged: controller.setMuteShortcut,
                 onFreezeChanged: controller.setFreezeShortcut,
+                onDictationChanged: controller.setDictationShortcut,
+                dictationGlobalEnabled: (!kIsWeb && Platform.isWindows)
+                    ? controller.dictationController.globalHotkeyEnabled
+                    : null,
+                onDictationGlobalChanged: (!kIsWeb && Platform.isWindows)
+                    ? controller.dictationController.setGlobalHotkeyEnabled
+                    : null,
               ),
               const SizedBox(height: 22),
 

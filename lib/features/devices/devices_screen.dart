@@ -220,7 +220,7 @@ class DevicesScreen extends StatelessWidget {
                       ),
                       OutlinedButton.icon(
                         key: const Key('devices_quick_send_files_btn'),
-                        onPressed: () => controller.selectTab(2),
+                        onPressed: () => controller.selectTab(3),
                         icon: const Icon(Icons.swap_horiz_rounded, size: 16),
                         label: Text(i18n.tr('quick_send_files_btn')),
                       ),
