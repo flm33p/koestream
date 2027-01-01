@@ -45,15 +45,31 @@ class AppLocalizations {
     return value;
   }
 
-  static Future<AppLocalizations> load(Locale locale) async {
+  static final Map<String, Map<String, String>> _loadedCache = {};
+
+  static Future<AppLocalizations> load(Locale locale) {
     final langCode = supportedLanguageCodes.contains(locale.languageCode)
         ? locale.languageCode
         : 'en';
+    final cached = _loadedCache[langCode];
+    if (cached != null) {
+      return SynchronousFuture<AppLocalizations>(
+        AppLocalizations(Locale(langCode), cached),
+      );
+    }
+    return _loadFromAsset(langCode);
+  }
+
+  static Future<AppLocalizations> _loadFromAsset(String langCode) async {
     try {
-      final jsonString = await rootBundle
-          .loadString('lib/core/i18n/locales/$langCode.json');
+      final jsonString = await rootBundle.loadString(
+        'lib/core/i18n/locales/$langCode.json',
+        cache: false,
+      );
       final Map<String, dynamic> jsonMap = json.decode(jsonString);
-      return AppLocalizations.fromMap(Locale(langCode), jsonMap);
+      final strings = jsonMap.map((key, value) => MapEntry(key, value.toString()));
+      _loadedCache[langCode] = strings;
+      return AppLocalizations(Locale(langCode), strings);
     } catch (_) {
       return AppLocalizations(Locale(langCode), _fallbackEn);
     }
