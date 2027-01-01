@@ -1402,22 +1402,22 @@ impl KoeStreamRuntime {
         let mut flags: u16 = 0x01; // connected
         let local = koestream_transport::control::parse_semver_triple(env!("CARGO_PKG_VERSION"))
             .unwrap_or((1, 0, 0));
-        let (maj, min, pat) = match koestream_transport::control::parse_semver_triple(&p.peer_app_version)
-        {
-            Some(v) => {
-                flags |= 0x02; // version_known
-                if v < local {
-                    flags |= 0x04; // peer_is_older
-                } else if v > local {
-                    flags |= 0x08; // peer_is_newer
+        let (maj, min, pat) =
+            match koestream_transport::control::parse_semver_triple(&p.peer_app_version) {
+                Some(v) => {
+                    flags |= 0x02; // version_known
+                    if v < local {
+                        flags |= 0x04; // peer_is_older
+                    } else if v > local {
+                        flags |= 0x08; // peer_is_newer
+                    }
+                    v
                 }
-                v
-            }
-            None => {
-                flags |= 0x04; // legacy peer without app_version is older
-                (0, 0, 0)
-            }
-        };
+                None => {
+                    flags |= 0x04; // legacy peer without app_version is older
+                    (0, 0, 0)
+                }
+            };
         if p.peer_capabilities.iter().any(|c| c == "stream_v1") {
             flags |= 0x10;
         }

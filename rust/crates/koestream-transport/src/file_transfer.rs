@@ -1092,7 +1092,9 @@ impl FileTransferClient {
         if init_resp.status == 403 {
             let body_str = String::from_utf8_lossy(&init_resp.body).to_ascii_lowercase();
             if body_str.contains("declined") || body_str.contains("rejected") {
-                return Err(TransportError::Forbidden("transfer_declined_by_peer".into()));
+                return Err(TransportError::Forbidden(
+                    "transfer_declined_by_peer".into(),
+                ));
             }
             return Err(TransportError::Forbidden(
                 "file transfer init rejected".into(),

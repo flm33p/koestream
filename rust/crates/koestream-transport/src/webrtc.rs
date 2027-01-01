@@ -772,9 +772,10 @@ impl MediaTransport for WebRtcTransport {
                                             })
                                         {
                                             if let Some(mid) = video_mid {
-                                                if let Some(mut writer) = rtc.writer(mid) {
-                                                    let _ = writer.request_keyframe(
-                                                        None,
+                                                let mut direct = rtc.direct_api();
+                                                if let Some(rx) = direct.stream_rx_by_mid(mid, None)
+                                                {
+                                                    rx.request_keyframe(
                                                         str0m::media::KeyframeRequestKind::Pli,
                                                     );
                                                     last_pli_at = Some(Instant::now());
