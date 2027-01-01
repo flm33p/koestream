@@ -141,6 +141,7 @@ class DesktopController extends ChangeNotifier {
   FfiClipboardNotice? _lastClipboardNotice;
   int _clipboardNoticeSeq = 0;
   String? _lastError;
+  bool _lastConnectRequiredPairing = false;
   String? _connectedEndpoint;
   String? _connectedDeviceId;
   bool _wasTelemetryConnected = false;
@@ -199,6 +200,7 @@ class DesktopController extends ChangeNotifier {
   FfiClipboardNotice? get lastClipboardNotice => _lastClipboardNotice;
   int get clipboardNoticeSeq => _clipboardNoticeSeq;
   String? get lastError => _lastError;
+  bool get lastConnectRequiredPairing => _lastConnectRequiredPairing;
   String? get connectedEndpoint => _connectedEndpoint;
   bool get isConnected => _telemetry.connected || _connectedEndpoint != null;
   bool get isBenchmarking => _isBenchmarking;
@@ -345,6 +347,21 @@ class DesktopController extends ChangeNotifier {
         msg.contains('no such file');
   }
 
+  bool _isPairingRequiredError(Object e) {
+    final msg = e.toString().toLowerCase();
+    return msg.contains('pairing required') ||
+        msg.contains('not paired') ||
+        msg.contains('untrusted peer') ||
+        msg.contains('provide 6-digit pin');
+  }
+
+  void clearLastError() {
+    if (_lastError == null && !_lastConnectRequiredPairing) return;
+    _lastError = null;
+    _lastConnectRequiredPairing = false;
+    notifyListeners();
+  }
+
   Future<void> refreshUsbDevices() async {
     try {
       _usbDevices = await backend.listUsbAdbDevices();
@@ -398,11 +415,12 @@ class DesktopController extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> connectUsb(
+  Future<bool> connectUsb(
     FfiAdbDevice? device, {
     bool? requirePqcOverride,
   }) async {
     _lastError = null;
+    _lastConnectRequiredPairing = false;
     notifyListeners();
     try {
       await backend.enableUsbAdbTunnel(
@@ -421,20 +439,28 @@ class DesktopController extends ChangeNotifier {
       _adbMissing = false;
       _connectedEndpoint = '127.0.0.1:8765';
       await backend.setPreviewEnabled(enabled: _selectedTabIndex == 1);
+      notifyListeners();
+      return true;
     } catch (e) {
       if (_isAdbMissingError(e)) {
         _adbMissing = true;
       }
-      final low = e.toString().toLowerCase();
-      if (low.contains('tls handshake eof') ||
-          low.contains('unexpected eof') ||
-          low.contains('connection refused')) {
-        _lastError = 'usb_server_not_running';
+      if (_isPairingRequiredError(e)) {
+        _lastConnectRequiredPairing = true;
+        _lastError = null;
       } else {
-        _lastError = e.toString();
+        final low = e.toString().toLowerCase();
+        if (low.contains('tls handshake eof') ||
+            low.contains('unexpected eof') ||
+            low.contains('connection refused')) {
+          _lastError = 'usb_server_not_running';
+        } else {
+          _lastError = e.toString();
+        }
       }
+      notifyListeners();
+      return false;
     }
-    notifyListeners();
   }
 
   Future<void> refreshTrustedPeers() async {
@@ -482,6 +508,7 @@ class DesktopController extends ChangeNotifier {
     if (_isConnecting) return false;
     _isConnecting = true;
     _lastError = null;
+    _lastConnectRequiredPairing = false;
     notifyListeners();
     try {
       await backend.connectToDevice(
@@ -511,7 +538,12 @@ class DesktopController extends ChangeNotifier {
       notifyListeners();
       return true;
     } catch (e) {
-      _lastError = e.toString();
+      if (_isPairingRequiredError(e)) {
+        _lastConnectRequiredPairing = true;
+        _lastError = null;
+      } else {
+        _lastError = e.toString();
+      }
       notifyListeners();
       return false;
     } finally {

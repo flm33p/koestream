@@ -196,4 +196,77 @@ void main() {
     expect(oversizedSaved.size.height, lessThanOrEqualTo(720 * 0.96));
     expect(oversizedSaved.maximize, isTrue);
   });
+
+  testWidgets(
+      'DevicesScreen auto-opens QR modal when connecting to unpaired PQC phone and reconnects',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    final backend = FakeKoeStreamBackend()..requirePairingUntilPaired = true;
+    final prefs = AppPreferencesController()..setLanguage('en');
+    final controller = DesktopController(backend: backend);
+    addTearDown(() {
+      controller.dispose();
+      prefs.dispose();
+      backend.dispose();
+    });
+
+    await controller.initialize();
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: KoeStreamTheme.dark(),
+        locale: const Locale('en'),
+        supportedLocales: AppLocalizations.supportedLocales,
+        localizationsDelegates: const [
+          AppLocalizations.delegate,
+          GlobalMaterialLocalizations.delegate,
+          GlobalWidgetsLocalizations.delegate,
+          GlobalCupertinoLocalizations.delegate,
+        ],
+        home: DesktopShell(
+          prefsController: prefs,
+          controller: controller,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    backend.emitDiscoveredDevices(const [
+      FfiDiscoveredDevice(
+        deviceId: 'unpaired-phone',
+        displayName: 'Pixel Test',
+        ip: '192.168.1.77',
+        controlPort: 8765,
+        protocol: FfiStreamingProtocol.webRtc,
+        securityMode: FfiSecurityMode.zeroTrustPqc,
+        pingMs: 4,
+        source: 'mdns',
+      ),
+    ]);
+    await tester.pump();
+    await tester.pumpAndSettle();
+    expect(controller.devices.length, 1);
+
+    await tester.ensureVisible(find.text('Connect'));
+    await tester.tap(find.text('Connect'));
+    await tester.pumpAndSettle();
+
+    // QR modal opened automatically with info banner
+    expect(find.byKey(const Key('qr_pairing_info_banner')), findsOneWidget);
+    expect(find.byType(QrImageView), findsOneWidget);
+
+    // Simulate mobile completing pairing while modal polls trusted peers
+    await backend.pairWithRemotePc(qrUri: 'https://koestream.flm33p.com/pair#data=abc');
+    await tester.pump(const Duration(milliseconds: 900));
+    await tester.pumpAndSettle();
+
+    // Modal closed and Desktop automatically reconnected to the phone
+    expect(find.byKey(const Key('qr_pairing_info_banner')), findsNothing);
+    expect(controller.connectedEndpoint, '192.168.1.77:8765');
+  });
 }

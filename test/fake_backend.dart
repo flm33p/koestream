@@ -7,6 +7,7 @@ class FakeKoeStreamBackend implements KoeStreamBackend {
   bool previewEnabled = false;
   bool serverRunning = false;
   bool confirmIncomingTransfers = true;
+  bool requirePairingUntilPaired = false;
   FfiStreamConfig? lastServerConfig;
   String? lastConnectedUri;
 
@@ -157,6 +158,9 @@ class FakeKoeStreamBackend implements KoeStreamBackend {
     required bool isUsb,
     required bool requirePqcOverUsb,
   }) async {
+    if (requirePairingUntilPaired && _trustedPeers.isEmpty && (otpToken == null || otpToken.isEmpty)) {
+      throw StateError('pairing required: provide 6-digit PIN or scan QR');
+    }
     lastConnectedUri = 'rtsps://$ip:8554/live';
     return lastConnectedUri!;
   }

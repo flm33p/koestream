@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../core/bridge/desktop_controller.dart';
+import '../../core/bridge/koestream_client.dart';
 import '../../core/i18n/app_localizations.dart';
 import '../../core/theme/koe_hairline_controls.dart';
 import '../../core/theme/koestream_theme.dart';
@@ -15,29 +16,79 @@ class DevicesScreen extends StatelessWidget {
 
   const DevicesScreen({super.key, required this.controller});
 
-  Future<void> _openQrModal(BuildContext context) async {
+  Future<bool?> _openQrModal(BuildContext context, {String? infoBanner}) async {
     final i18n = AppLocalizations.of(context);
     final data = await controller.generateQrPairing();
-    if (!context.mounted || data == null) return;
+    if (!context.mounted || data == null) return false;
     final paired = await QrPairingModal.show(
       context,
       qrUri: data.qrUri,
       otpToken: data.otpToken,
       localIps: data.localIps,
+      infoBanner: infoBanner,
       pollTrustedPeers: controller.backend.listTrustedPeers,
     );
     await controller.refreshTrustedPeers();
     if (paired == true && context.mounted) {
+      controller.clearLastError();
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(i18n.tr('pairing_success_notice'))),
       );
+    }
+    return paired;
+  }
+
+  Future<void> _connectOrAutoPair(
+    BuildContext context, {
+    required String ip,
+    required int controlPort,
+    String? deviceId,
+    String? otpToken,
+  }) async {
+    final i18n = AppLocalizations.of(context);
+    final ok = await controller.connectToDevice(
+      ip: ip,
+      controlPort: controlPort,
+      deviceId: deviceId,
+      otpToken: otpToken,
+    );
+    if (!ok && controller.lastConnectRequiredPairing && context.mounted) {
+      final paired = await _openQrModal(
+        context,
+        infoBanner: i18n.tr('pairing_required_prompt'),
+      );
+      if (paired == true && context.mounted) {
+        await controller.connectToDevice(
+          ip: ip,
+          controlPort: controlPort,
+          deviceId: deviceId,
+        );
+      }
+    }
+  }
+
+  Future<void> _connectUsbOrAutoPair(
+    BuildContext context,
+    FfiAdbDevice? device,
+  ) async {
+    final i18n = AppLocalizations.of(context);
+    final ok = await controller.connectUsb(device);
+    if (!ok && controller.lastConnectRequiredPairing && context.mounted) {
+      final paired = await _openQrModal(
+        context,
+        infoBanner: i18n.tr('pairing_required_prompt'),
+      );
+      if (paired == true && context.mounted) {
+        await controller.connectUsb(device);
+      }
     }
   }
 
   Future<void> _openManualConnect(BuildContext context) async {
     final req = await ManualConnectDialog.show(context);
-    if (req == null) return;
-    await controller.connectToDevice(
+    if (req == null || !context.mounted) return;
+    await _connectOrAutoPair(
+      context,
       ip: req.ip,
       controlPort: req.port,
       otpToken: req.otpToken,
@@ -175,7 +226,7 @@ class DevicesScreen extends StatelessWidget {
                 usbDevices: controller.usbDevices,
                 adbMissing: controller.adbMissing,
                 onRefresh: controller.refreshUsbDevices,
-                onConnect: controller.connectUsb,
+                onConnect: (device) => _connectUsbOrAutoPair(context, device),
                 onOpenAdbDownload: controller.openAdbDownloadPage,
                 onInstallAdbWinget: controller.launchAdbWingetInstall,
               ),
@@ -209,7 +260,8 @@ class DevicesScreen extends StatelessWidget {
                             device: d,
                             isConnected: controller.connectedEndpoint ==
                                 '${d.ip}:${d.controlPort}',
-                            onConnect: () => controller.connectToDevice(
+                            onConnect: () => _connectOrAutoPair(
+                              context,
                               ip: d.ip,
                               controlPort: d.controlPort,
                               deviceId: d.deviceId,
