@@ -164,12 +164,22 @@ void main() {
         .pop();
     await tester.pumpAndSettle();
 
-    // Open Trusted Peers sheet and verify Pair PC action lives inside it
+    // Paired devices row is tucked inside Configuration sheet (not on home screen)
+    expect(find.byKey(const Key('mobile_trusted_peers_row')), findsNothing);
+    await tester.tap(find.byKey(const Key('mobile_advanced_config_row')));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(
+      find.byKey(const Key('mobile_trusted_peers_row')),
+    );
     await tester.tap(find.byKey(const Key('mobile_trusted_peers_row')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('trusted_sheet_pair_pc_btn')), findsOneWidget);
     Navigator.of(
       tester.element(find.byKey(const Key('trusted_sheet_pair_pc_btn'))),
+    ).pop();
+    await tester.pumpAndSettle();
+    Navigator.of(
+      tester.element(find.byKey(const Key('mobile_trusted_peers_row'))),
     ).pop();
     await tester.pumpAndSettle();
 

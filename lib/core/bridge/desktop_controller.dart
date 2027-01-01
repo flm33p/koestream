@@ -1426,7 +1426,6 @@ if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
       dictationController.hydratePreferences(
         modelId: map['sttModelId']?.toString(),
         typeIntoActiveWindow: map['sttTypeIntoActiveWindow'] as bool?,
-        globalHotkeyEnabled: map['sttGlobalHotkeyEnabled'] as bool?,
       );
       _requirePqcOverUsb =
           map['requirePqcOverUsb'] as bool? ?? _requirePqcOverUsb;
@@ -1469,7 +1468,6 @@ if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
         'lastUpdateCheckIso': updateController.lastCheckAt?.toIso8601String(),
         'sttModelId': dictationController.selectedModelId,
         'sttTypeIntoActiveWindow': dictationController.typeIntoActiveWindow,
-        'sttGlobalHotkeyEnabled': dictationController.globalHotkeyEnabled,
         'requirePqcOverUsb': _requirePqcOverUsb,
         'audioGainPct': _audioGainPct,
         'selectedAudioOutputId': _selectedAudioOutputId,

@@ -735,6 +735,69 @@ class _MobileServerScreenState extends State<MobileServerScreen>
                     showAdvancedAuth: false,
                   ),
                   const SizedBox(height: 6),
+                  Divider(color: colors.border, height: 1),
+                  InkWell(
+                    key: const Key('mobile_trusted_peers_row'),
+                    onTap: () => TrustedPeersSheet.show(
+                      context,
+                      peers: ctrl.trustedPeers,
+                      onRevoke: ctrl.revokePeer,
+                      onPairNewPc: _openQrScanner,
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.devices_rounded,
+                            size: 20,
+                            color: colors.textMuted,
+                          ),
+                          const SizedBox(width: 14),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  i18n.tr('paired_devices_btn'),
+                                  style: TextStyle(
+                                    color: colors.textMain,
+                                    fontSize: 14,
+                                    fontWeight: KoeStreamTheme.weightW510,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  ctrl.trustedPeers.isEmpty
+                                      ? i18n.tr('paired_devices_subtitle')
+                                      : (ctrl.trustedPeers.length == 1
+                                          ? i18n.tr('paired_pcs_count_one')
+                                          : i18n.tr(
+                                              'paired_pcs_count_many',
+                                              params: {
+                                                'count':
+                                                    '${ctrl.trustedPeers.length}',
+                                              },
+                                            )),
+                                  style: TextStyle(
+                                    color: colors.textMuted,
+                                    fontSize: 12,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          Icon(
+                            Icons.chevron_right_rounded,
+                            size: 18,
+                            color: colors.textAsh,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  Divider(color: colors.border, height: 1),
+                  const SizedBox(height: 6),
                   KoeHairlineSwitch(
                     key: const Key('mobile_confirm_incoming_switch'),
                     title: i18n.tr('confirm_before_receiving_toggle'),
@@ -1308,30 +1371,6 @@ class _MobileServerScreenState extends State<MobileServerScreen>
                             Divider(color: colors.border, height: 1),
 
                             // Secondary Hairline Action Rows anchored to bottom thumb zone
-                            _actionRow(
-                              key: const Key('mobile_trusted_peers_row'),
-                              context: context,
-                              icon: Icons.devices_rounded,
-                              title: i18n.tr('paired_devices_btn'),
-                              subtitle: ctrl.trustedPeers.isEmpty
-                                  ? i18n.tr('paired_devices_subtitle')
-                                  : (ctrl.trustedPeers.length == 1
-                                      ? i18n.tr('paired_pcs_count_one')
-                                      : i18n.tr(
-                                          'paired_pcs_count_many',
-                                          params: {
-                                            'count':
-                                                '${ctrl.trustedPeers.length}',
-                                          },
-                                        )),
-                              onTap: () => TrustedPeersSheet.show(
-                                context,
-                                peers: ctrl.trustedPeers,
-                                onRevoke: ctrl.revokePeer,
-                                onPairNewPc: _openQrScanner,
-                              ),
-                            ),
-                            Divider(color: colors.border, height: 1),
                             _actionRow(
                               key: const Key('mobile_presets_row'),
                               context: context,

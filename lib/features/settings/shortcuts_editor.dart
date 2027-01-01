@@ -114,8 +114,6 @@ class ShortcutsEditor extends StatelessWidget {
   final ValueChanged<AppShortcutBinding> onMuteChanged;
   final ValueChanged<AppShortcutBinding> onFreezeChanged;
   final ValueChanged<AppShortcutBinding> onDictationChanged;
-  final bool? dictationGlobalEnabled;
-  final ValueChanged<bool>? onDictationGlobalChanged;
 
   const ShortcutsEditor({
     super.key,
@@ -125,8 +123,6 @@ class ShortcutsEditor extends StatelessWidget {
     required this.onMuteChanged,
     required this.onFreezeChanged,
     required this.onDictationChanged,
-    this.dictationGlobalEnabled,
-    this.onDictationGlobalChanged,
   });
 
   void _editShortcut(
@@ -274,19 +270,6 @@ class ShortcutsEditor extends StatelessWidget {
           onDictationChanged,
           buttonKey: const Key('change_dictation_shortcut_btn'),
         ),
-        if (onDictationGlobalChanged != null) ...[
-          Divider(color: colors.border, height: 1),
-          KoeHairlineSwitch(
-            key: const Key('stt_global_hotkey_switch'),
-            title: i18n.tr('stt_global_hotkey_title'),
-            subtitle: i18n.tr(
-              'stt_global_hotkey_desc',
-              params: {'shortcut': dictationShortcut.displayString()},
-            ),
-            value: dictationGlobalEnabled ?? true,
-            onChanged: onDictationGlobalChanged!,
-          ),
-        ],
       ],
     );
   }
