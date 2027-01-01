@@ -53,6 +53,7 @@ class _DesktopShellState extends State<DesktopShell> {
   int _lastCompletedTransferSeq = 0;
   String? _promptedTransferId;
   Timer? _dropPollTimer;
+  Timer? _windowBoundsTimer;
   ffi.Pointer<ffi.Uint8> Function()? _getDroppedPtr;
   int Function()? _getDroppedLen;
   void Function()? _clearDropped;
@@ -356,6 +357,25 @@ class _DesktopShellState extends State<DesktopShell> {
             } else {
               _teardownTray();
             }
+          } else if (event is WindowMaximizedEvent) {
+            widget.controller.updateWindowGeometry(maximized: true);
+          } else if (event is WindowRestoredEvent) {
+            widget.controller.updateWindowGeometry(maximized: false);
+          } else if (event is WindowResizedEvent) {
+            if (!window.isMaximized && !window.isMinimized) {
+              _windowBoundsTimer?.cancel();
+              _windowBoundsTimer = Timer(
+                const Duration(milliseconds: 400),
+                () {
+                  final sz = window.size;
+                  widget.controller.updateWindowGeometry(
+                    width: sz.width,
+                    height: sz.height,
+                    maximized: false,
+                  );
+                },
+              );
+            }
           }
         });
       }
@@ -462,6 +482,7 @@ class _DesktopShellState extends State<DesktopShell> {
 
   @override
   void dispose() {
+    _windowBoundsTimer?.cancel();
     _dropPollTimer?.cancel();
     HardwareKeyboard.instance.removeHandler(_handleKeyEvent);
     widget.controller.removeListener(_onControllerStateChanged);

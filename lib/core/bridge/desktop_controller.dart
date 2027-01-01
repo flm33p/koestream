@@ -74,7 +74,10 @@ class DesktopController extends ChangeNotifier {
   bool _adbMissing = false;
   bool _requirePqcOverUsb = false;
   bool _sidebarCollapsed = false;
-  bool _minimizeToTray = true;
+  bool _minimizeToTray = false;
+  double? _windowWidth;
+  double? _windowHeight;
+  bool _windowMaximized = false;
   bool _autoConnectPaired = true;
   bool _vcamKeepAlive = true;
   bool _confirmIncomingTransfers = true;
@@ -1122,6 +1125,32 @@ if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
     notifyListeners();
   }
 
+  void updateWindowGeometry({
+    double? width,
+    double? height,
+    bool? maximized,
+  }) {
+    var changed = false;
+    if (width != null && width > 0 && width.isFinite && width != _windowWidth) {
+      _windowWidth = width;
+      changed = true;
+    }
+    if (height != null &&
+        height > 0 &&
+        height.isFinite &&
+        height != _windowHeight) {
+      _windowHeight = height;
+      changed = true;
+    }
+    if (maximized != null && maximized != _windowMaximized) {
+      _windowMaximized = maximized;
+      changed = true;
+    }
+    if (changed) {
+      unawaited(_saveSettings());
+    }
+  }
+
   void toggleSidebar() {
     _sidebarCollapsed = !_sidebarCollapsed;
     unawaited(_saveSettings());
@@ -1263,6 +1292,10 @@ if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
       final map = json.decode(await file.readAsString());
       if (map is! Map<String, dynamic>) return;
       _minimizeToTray = map['minimizeToTray'] as bool? ?? _minimizeToTray;
+      _windowWidth = (map['windowWidth'] as num?)?.toDouble() ?? _windowWidth;
+      _windowHeight =
+          (map['windowHeight'] as num?)?.toDouble() ?? _windowHeight;
+      _windowMaximized = map['windowMaximized'] as bool? ?? _windowMaximized;
       _sidebarCollapsed =
           map['sidebarCollapsed'] as bool? ?? _sidebarCollapsed;
       _autoConnectPaired =
@@ -1293,6 +1326,9 @@ if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
       await file.parent.create(recursive: true);
       final encoded = json.encode({
         'minimizeToTray': _minimizeToTray,
+        'windowWidth': _windowWidth,
+        'windowHeight': _windowHeight,
+        'windowMaximized': _windowMaximized,
         'sidebarCollapsed': _sidebarCollapsed,
         'autoConnectPaired': _autoConnectPaired,
         'vcamKeepAlive': _vcamKeepAlive,

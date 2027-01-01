@@ -8,6 +8,12 @@
 
 #include "win32_window.h"
 
+inline constexpr wchar_t kSingleInstanceMutexName[] =
+    L"Local\\KoeStream_SingleInstance_Mutex_v1";
+inline constexpr wchar_t kRestoreWindowMessageName[] =
+    L"KoeStream_RestoreExistingWindow_v1";
+inline constexpr wchar_t kWindowTitle[] = L"KoeStream";
+
 // A window that does nothing but host a Flutter view.
 class FlutterWindow : public Win32Window {
  public:

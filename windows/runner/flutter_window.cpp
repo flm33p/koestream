@@ -4,6 +4,7 @@
 #include <mutex>
 #include <string>
 #include <vector>
+#include <flutter_windows.h>
 #include <windows.h>
 #include <shellapi.h>
 
@@ -13,6 +14,28 @@ namespace {
 std::mutex g_drop_mutex;
 std::string g_pending_dropped_files_utf8;
 WNDPROC g_orig_child_wndproc = nullptr;
+UINT g_restore_window_msg = ::RegisterWindowMessageW(kRestoreWindowMessageName);
+HWND g_main_hwnd = nullptr;
+
+bool QueryPrimaryWorkAreaLogical(int32_t* out_w, int32_t* out_h) {
+  HMONITOR monitor = g_main_hwnd != nullptr
+                         ? ::MonitorFromWindow(g_main_hwnd, MONITOR_DEFAULTTOPRIMARY)
+                         : ::MonitorFromPoint(POINT{0, 0}, MONITOR_DEFAULTTOPRIMARY);
+  MONITORINFO mi = {};
+  mi.cbSize = sizeof(mi);
+  if (!::GetMonitorInfoW(monitor, &mi)) {
+    return false;
+  }
+  UINT dpi = ::FlutterDesktopGetDpiForMonitor(monitor);
+  double scale = dpi > 0 ? static_cast<double>(dpi) / 96.0 : 1.0;
+  if (out_w != nullptr) {
+    *out_w = static_cast<int32_t>((mi.rcWork.right - mi.rcWork.left) / scale);
+  }
+  if (out_h != nullptr) {
+    *out_h = static_cast<int32_t>((mi.rcWork.bottom - mi.rcWork.top) / scale);
+  }
+  return true;
+}
 
 std::string WideToUtf8(const std::wstring& wide) {
   if (wide.empty()) return std::string();
@@ -76,6 +99,18 @@ extern "C" __declspec(dllexport) void koestream_clear_dropped_files() {
   g_pending_dropped_files_utf8.clear();
 }
 
+extern "C" __declspec(dllexport) int32_t koestream_get_work_area_width() {
+  int32_t w = 0;
+  int32_t h = 0;
+  return QueryPrimaryWorkAreaLogical(&w, &h) ? w : 0;
+}
+
+extern "C" __declspec(dllexport) int32_t koestream_get_work_area_height() {
+  int32_t w = 0;
+  int32_t h = 0;
+  return QueryPrimaryWorkAreaLogical(&w, &h) ? h : 0;
+}
+
 FlutterWindow::FlutterWindow(const flutter::DartProject& project)
     : project_(project) {}
 
@@ -100,6 +135,7 @@ bool FlutterWindow::OnCreate() {
   HWND child_hwnd = flutter_controller_->view()->GetNativeWindow();
   SetChildContent(child_hwnd);
 
+  g_main_hwnd = GetHandle();
   // Enable native Win32 file & folder drag-and-drop on both top-level and child HWND
   DragAcceptFiles(GetHandle(), TRUE);
   if (child_hwnd) {
@@ -121,6 +157,7 @@ bool FlutterWindow::OnCreate() {
 }
 
 void FlutterWindow::OnDestroy() {
+  g_main_hwnd = nullptr;
   if (flutter_controller_) {
     flutter_controller_ = nullptr;
   }
@@ -132,6 +169,17 @@ LRESULT
 FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
                               WPARAM const wparam,
                               LPARAM const lparam) noexcept {
+  if (g_restore_window_msg != 0 && message == g_restore_window_msg) {
+    if (!::IsWindowVisible(hwnd)) {
+      ::ShowWindow(hwnd, SW_SHOW);
+    }
+    if (::IsIconic(hwnd)) {
+      ::ShowWindow(hwnd, SW_RESTORE);
+    }
+    ::SetForegroundWindow(hwnd);
+    return 0;
+  }
+
   if (message == WM_DROPFILES) {
     HandleWin32DropFiles(reinterpret_cast<HDROP>(wparam));
     return 0;

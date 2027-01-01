@@ -5,6 +5,7 @@ import 'package:koestream/core/bridge/desktop_controller.dart';
 import 'package:koestream/core/bridge/koestream_client.dart';
 import 'package:koestream/core/i18n/app_localizations.dart';
 import 'package:koestream/core/theme/koestream_theme.dart';
+import 'package:koestream/core/window/window_bounds.dart';
 import 'package:koestream/features/devices/desktop_shell.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'fake_backend.dart';
@@ -160,5 +161,39 @@ void main() {
     // Wait past the 1500ms micro-drop reconnect delay
     await Future<void>.delayed(const Duration(milliseconds: 1700));
     expect(controller.connectedEndpoint, '192.168.1.99:8765');
+  });
+
+  test('DesktopController disables minimizeToTray by default', () {
+    final backend = FakeKoeStreamBackend();
+    final controller = DesktopController(backend: backend);
+    addTearDown(() {
+      controller.dispose();
+      backend.dispose();
+    });
+    expect(controller.minimizeToTray, isFalse);
+  });
+
+  test('computeSafeWindowBounds clamps safely across monitor sizes', () {
+    final laptop = computeSafeWindowBounds(workArea: const Size(1366, 728));
+    expect(laptop.size.width, lessThanOrEqualTo(1366 * 0.96));
+    expect(laptop.size.height, lessThanOrEqualTo(728 * 0.96));
+    expect(laptop.maximize, isFalse);
+
+    final scaled1080 = computeSafeWindowBounds(workArea: const Size(1280, 680));
+    expect(scaled1080.size.width, lessThanOrEqualTo(1280 * 0.96));
+    expect(scaled1080.size.height, lessThanOrEqualTo(680 * 0.96));
+
+    final fourK = computeSafeWindowBounds(workArea: const Size(3840, 2120));
+    expect(fourK.size.width, 1280);
+    expect(fourK.size.height, 800);
+
+    final oversizedSaved = computeSafeWindowBounds(
+      workArea: const Size(1280, 720),
+      savedSize: const Size(2200, 1400),
+      savedMaximized: true,
+    );
+    expect(oversizedSaved.size.width, lessThanOrEqualTo(1280 * 0.96));
+    expect(oversizedSaved.size.height, lessThanOrEqualTo(720 * 0.96));
+    expect(oversizedSaved.maximize, isTrue);
   });
 }
