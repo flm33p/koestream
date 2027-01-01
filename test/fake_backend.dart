@@ -261,11 +261,15 @@ class FakeKoeStreamBackend implements KoeStreamBackend {
     _devicesCtrl.add(devices);
   }
 
-  void emitTelemetry({required bool connected}) {
+  void emitTelemetry({
+    required bool connected,
+    int? activeClients,
+    BigInt? keyframeRequests,
+  }) {
     _telemetryCtrl.add(FfiStreamTelemetry(
       connected: connected,
-      serverRunning: false,
-      activeClients: connected ? 1 : 0,
+      serverRunning: serverRunning,
+      activeClients: activeClients ?? (connected ? 1 : 0),
       fps: connected ? 30 : 0,
       bitrateKbps: connected ? 4500 : 0,
       rttMs: connected ? 12.5 : 0,
@@ -276,7 +280,7 @@ class FakeKoeStreamBackend implements KoeStreamBackend {
       cipherSuite: connected ? 'Zero-Trust PQC (X25519 + ML-KEM-768)' : '',
       packetsSent: BigInt.zero,
       packetsReceived: BigInt.zero,
-      keyframeRequests: BigInt.zero,
+      keyframeRequests: keyframeRequests ?? BigInt.zero,
     ));
   }
 

@@ -675,6 +675,9 @@ impl MediaTransport for WebRtcTransport {
             let mut video_mid: Option<Mid> = initial_video_mid;
             let mut audio_mid: Option<Mid> = initial_audio_mid;
             let mut ssrc_is_video: HashMap<Ssrc, bool> = HashMap::new();
+            let mut got_video_keyframe = false;
+            let mut last_pli_at: Option<Instant> = None;
+            let mut pli_attempts = 0u8;
             let mut buf = vec![0u8; 65536];
             let mut next_timeout = Instant::now() + Duration::from_millis(10);
 
@@ -760,6 +763,25 @@ impl MediaTransport for WebRtcTransport {
                                             new_dropped - prev_dropped;
                                     }
                                     if let Some(frame) = assembled {
+                                        if frame.is_keyframe {
+                                            got_video_keyframe = true;
+                                        } else if !got_video_keyframe
+                                            && pli_attempts < 6
+                                            && last_pli_at.is_none_or(|t| {
+                                                t.elapsed() >= Duration::from_millis(450)
+                                            })
+                                        {
+                                            if let Some(mid) = video_mid {
+                                                if let Some(mut writer) = rtc.writer(mid) {
+                                                    let _ = writer.request_keyframe(
+                                                        None,
+                                                        str0m::media::KeyframeRequestKind::Pli,
+                                                    );
+                                                    last_pli_at = Some(Instant::now());
+                                                    pli_attempts = pli_attempts.saturating_add(1);
+                                                }
+                                            }
+                                        }
                                         let pts_us =
                                             (u64::from(frame.timestamp).saturating_mul(100)) / 9;
                                         let _ = media_tx.try_send(ReceivedMedia::Video(

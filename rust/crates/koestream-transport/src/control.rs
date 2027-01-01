@@ -2,6 +2,7 @@ use std::collections::{HashMap, VecDeque};
 use std::future::Future;
 use std::net::SocketAddr;
 use std::pin::Pin;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -660,6 +661,7 @@ struct SharedControlState {
     file_stream_handler: RwLock<Option<FileStreamHandler>>,
     benchmark_handler: RwLock<Option<BenchmarkConfigHandler>>,
     bound_control_port: RwLock<u16>,
+    keyframe_signal: AtomicU64,
 }
 
 /// Always-on TLS 1.3 PQC (`X25519MLKEM768`) control, pairing, key-binding,
@@ -692,6 +694,7 @@ impl PqcControlServer {
             file_stream_handler: RwLock::new(None),
             benchmark_handler: RwLock::new(None),
             bound_control_port: RwLock::new(bound_port),
+            keyframe_signal: AtomicU64::new(0),
         });
         Self {
             state,
@@ -746,6 +749,12 @@ impl PqcControlServer {
 
     pub async fn local_port(&self) -> u16 {
         *self.state.bound_control_port.read().await
+    }
+
+    /// Monotonic counter incremented whenever a client completes `/api/connect`
+    /// or `/api/webrtc/offer`, signaling the Android encoder to emit an IDR frame.
+    pub fn keyframe_signal_count(&self) -> u64 {
+        self.state.keyframe_signal.load(Ordering::Relaxed)
     }
 
     /// Starts the TLS 1.3 PQC TCP listener and returns the bound socket address.
@@ -1051,6 +1060,7 @@ async fn dispatch_control_request(
                     whep_port: cfg.webrtc.whep_http_port,
                     cipher_suite: "USB-Loopback (TLS1.3-X25519MLKEM768 control)".to_string(),
                 };
+                state.keyframe_signal.fetch_add(1, Ordering::Relaxed);
                 return HttpResponse::json(200, "OK", &resp);
             }
 
@@ -1094,6 +1104,7 @@ async fn dispatch_control_request(
                     whep_port: cfg.webrtc.whep_http_port,
                     cipher_suite: cipher_suite_label(&cfg).to_string(),
                 };
+                state.keyframe_signal.fetch_add(1, Ordering::Relaxed);
                 return HttpResponse::json(200, "OK", &resp);
             }
 
@@ -1184,6 +1195,7 @@ async fn dispatch_control_request(
                 whep_port: cfg.webrtc.whep_http_port,
                 cipher_suite: cipher_suite_label(&cfg).to_string(),
             };
+            state.keyframe_signal.fetch_add(1, Ordering::Relaxed);
             HttpResponse::json(200, "OK", &resp)
         }
         ("POST", "/api/webrtc/offer") => {
@@ -1204,6 +1216,7 @@ async fn dispatch_control_request(
             };
             match handler(offer_sdp, session.keys).await {
                 Ok((answer_sdp, resource_id)) => {
+                    state.keyframe_signal.fetch_add(1, Ordering::Relaxed);
                     HttpResponse::new(201, "Created", answer_sdp.into_bytes())
                         .with_header("Content-Type", "application/sdp")
                         .with_header("Location", format!("/api/webrtc/resource/{resource_id}"))

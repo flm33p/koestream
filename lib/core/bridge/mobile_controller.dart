@@ -23,6 +23,9 @@ class MobileController extends ChangeNotifier {
   String _activeUri = '';
   String _cipherSuite = '';
   int _connectedClients = 0;
+  int _lastActiveClients = 0;
+  BigInt _lastKeyframeRequests = BigInt.zero;
+  Timer? _keyframeRetryTimer;
   String? _lastError;
 
   StreamPreset _activePreset = StreamPreset.videoCall;
@@ -109,10 +112,26 @@ class MobileController extends ChangeNotifier {
       );
 
       _subs.add(backend.subscribeTelemetry().listen((t) {
+        final clientJoined = t.activeClients > _lastActiveClients;
+        final kfRequested = t.keyframeRequests > _lastKeyframeRequests;
+        _lastActiveClients = t.activeClients;
+        _lastKeyframeRequests = t.keyframeRequests;
+
         _telemetry = t;
         _connectedClients = t.activeClients;
         if (t.activeUri.isNotEmpty) _activeUri = t.activeUri;
         if (t.cipherSuite.isNotEmpty) _cipherSuite = t.cipherSuite;
+        if (_serverRunning && !_config.audioOnly && (clientJoined || kfRequested)) {
+          _requestNativeKeyFrame();
+          if (clientJoined) {
+            _keyframeRetryTimer?.cancel();
+            _keyframeRetryTimer = Timer(const Duration(milliseconds: 400), () {
+              if (_serverRunning && !_config.audioOnly) {
+                _requestNativeKeyFrame();
+              }
+            });
+          }
+        }
         if (_serverRunning) {
           final cap = backend.takeRemoteCaptureConfig();
           if (cap != null) {
@@ -339,6 +358,8 @@ class MobileController extends ChangeNotifier {
 
   Future<void> startServer() async {
     try {
+      _lastActiveClients = 0;
+      _lastKeyframeRequests = BigInt.zero;
       final uri = await backend.startMobileServer(config: _config);
       _activeUri = uri;
       _serverRunning = true;
@@ -350,6 +371,10 @@ class MobileController extends ChangeNotifier {
       _lastError = e.toString();
     }
     notifyListeners();
+  }
+
+  void _requestNativeKeyFrame() {
+    _nativeChannel.invokeMethod<void>('requestKeyFrame').catchError((_) {});
   }
 
   void _startNativeCapture() {
@@ -378,6 +403,10 @@ class MobileController extends ChangeNotifier {
   }
 
   Future<void> stopServer() async {
+    _keyframeRetryTimer?.cancel();
+    _keyframeRetryTimer = null;
+    _lastActiveClients = 0;
+    _lastKeyframeRequests = BigInt.zero;
     try {
       await backend.stopMobileServer();
       _nativeChannel.invokeMethod<void>('stopNativeCapture').catchError((_) {});
@@ -735,6 +764,8 @@ class MobileController extends ChangeNotifier {
 
   @override
   void dispose() {
+    _keyframeRetryTimer?.cancel();
+    _keyframeRetryTimer = null;
     for (final s in _subs) {
       s.cancel();
     }

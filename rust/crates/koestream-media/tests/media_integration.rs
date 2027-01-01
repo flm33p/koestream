@@ -277,6 +277,15 @@ fn preview_ring_buffer_and_ingress_sink() {
     assert_eq!((frame.width, frame.height), (32, 18));
     assert_eq!(frame.pts_us, 2000);
 
+    // Re-enabling preview must reset throttle so the first frame after tab switch arrives immediately.
+    let slow_preview = PreviewRingBuffer::new(true, 1, 32, 32);
+    assert!(slow_preview.publish_rgba(&rgba, 64, 36, 3000));
+    let _ = slow_preview.take_latest();
+    assert!(!slow_preview.publish_rgba(&rgba, 64, 36, 3001));
+    slow_preview.set_enabled(false);
+    slow_preview.set_enabled(true);
+    assert!(slow_preview.publish_rgba(&rgba, 64, 36, 3002));
+
     // MediaIngressSink dispatch
     struct TestSink {
         videos: Mutex<usize>,

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:koestream/core/bridge/mobile_controller.dart';
@@ -200,5 +201,44 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('My Studio RTSP'), findsWidgets);
+  });
+
+  test('MobileController requests native IDR keyframe on client join and PLI signal', () async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    const channel = MethodChannel('com.koestream.server/native');
+    final invokedMethods = <String>[];
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+      invokedMethods.add(call.method);
+      return null;
+    });
+    addTearDown(() {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, null);
+    });
+
+    final backend = FakeKoeStreamBackend();
+    final controller = MobileController(backend: backend);
+    addTearDown(() {
+      controller.dispose();
+      backend.dispose();
+    });
+
+    await controller.initialize();
+    await controller.startServer();
+    invokedMethods.clear();
+
+    backend.emitTelemetry(connected: true, activeClients: 1);
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    expect(invokedMethods, contains('requestKeyFrame'));
+
+    invokedMethods.clear();
+    backend.emitTelemetry(
+      connected: true,
+      activeClients: 1,
+      keyframeRequests: BigInt.from(2),
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    expect(invokedMethods, contains('requestKeyFrame'));
   });
 }

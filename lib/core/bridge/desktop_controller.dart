@@ -420,6 +420,7 @@ class DesktopController extends ChangeNotifier {
       _wasTelemetryConnected = false;
       _adbMissing = false;
       _connectedEndpoint = '127.0.0.1:8765';
+      await backend.setPreviewEnabled(enabled: _selectedTabIndex == 1);
     } catch (e) {
       if (_isAdbMissingError(e)) {
         _adbMissing = true;
@@ -506,6 +507,7 @@ class DesktopController extends ChangeNotifier {
         _suppressedAutoConnectIds.remove(resolvedId);
       }
       _trustedPeers = await backend.listTrustedPeers();
+      await backend.setPreviewEnabled(enabled: _selectedTabIndex == 1);
       notifyListeners();
       return true;
     } catch (e) {

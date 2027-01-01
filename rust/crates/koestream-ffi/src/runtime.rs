@@ -2218,6 +2218,10 @@ impl KoeStreamRuntime {
                     keyframe_requests = st.keyframe_requests;
                     total_bytes += st.bytes_sent;
                 }
+                if let Some(ctrl) = me.control_server.lock().await.as_ref() {
+                    keyframe_requests =
+                        keyframe_requests.saturating_add(ctrl.keyframe_signal_count());
+                }
                 if let Some(cli) = me.client_transport.lock().await.as_ref() {
                     let st = cli.stats();
                     if active_uri.is_empty() {
