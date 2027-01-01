@@ -231,6 +231,74 @@ class DevicesScreen extends StatelessWidget {
                   ),
                 ),
               ],
+              if (controller.isConnected &&
+                  controller.peerVersionStatus != null &&
+                  controller.peerVersionStatus!.hasMismatch &&
+                  !controller.peerVersionBannerDismissed) ...[
+                const SizedBox(height: 12),
+                Container(
+                  key: const Key('peer_version_mismatch_banner'),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 10,
+                  ),
+                  decoration: BoxDecoration(
+                    color: colors.surface,
+                    border: Border(
+                      left: BorderSide(color: colors.signalTeal, width: 2),
+                      top: BorderSide(color: colors.border),
+                      right: BorderSide(color: colors.border),
+                      bottom: BorderSide(color: colors.border),
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.system_update_outlined,
+                        size: 16,
+                        color: colors.signalTeal,
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          controller.peerVersionStatus!.peerIsOlder
+                              ? (controller.peerVersionStatus!.remoteVersion !=
+                                      null
+                                  ? i18n.tr(
+                                      'peer_version_older_notice',
+                                      params: {
+                                        'ver': controller
+                                            .peerVersionStatus!.remoteVersion!,
+                                      },
+                                    )
+                                  : i18n.tr('peer_version_older_unknown'))
+                              : i18n.tr(
+                                  'peer_version_newer_notice',
+                                  params: {
+                                    'ver': controller
+                                            .peerVersionStatus!.remoteVersion ??
+                                        '',
+                                  },
+                                ),
+                          style: TextStyle(
+                            color: colors.textBody,
+                            fontSize: 12,
+                          ),
+                        ),
+                      ),
+                      IconButton(
+                        visualDensity: VisualDensity.compact,
+                        icon: Icon(
+                          Icons.close_rounded,
+                          size: 16,
+                          color: colors.textAsh,
+                        ),
+                        onPressed: controller.dismissPeerVersionBanner,
+                      ),
+                    ],
+                  ),
+                ),
+              ],
               if (!kIsWeb &&
                   Platform.isWindows &&
                   !controller.driverStatus.virtualAudioAvailable &&

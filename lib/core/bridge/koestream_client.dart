@@ -96,6 +96,42 @@ class CustomStreamPreset {
   }
 }
 
+/// Decoded version & capability comparison against the connected peer's `/api/info`.
+class PeerVersionStatus {
+  final String? remoteVersion;
+  final bool peerIsOlder;
+  final bool peerIsNewer;
+  final bool hasStreamV1;
+  final bool hasUniversalQr;
+
+  const PeerVersionStatus({
+    this.remoteVersion,
+    this.peerIsOlder = false,
+    this.peerIsNewer = false,
+    this.hasStreamV1 = false,
+    this.hasUniversalQr = false,
+  });
+
+  bool get hasMismatch => peerIsOlder || peerIsNewer;
+
+  static PeerVersionStatus? fromPacked(int packed) {
+    if (packed == 0) return null;
+    final flags = packed & 0xFFFF;
+    if ((flags & 0x01) == 0) return null;
+    final known = (flags & 0x02) != 0;
+    final major = (packed >> 48) & 0xFFFF;
+    final minor = (packed >> 32) & 0xFFFF;
+    final patch = (packed >> 16) & 0xFFFF;
+    return PeerVersionStatus(
+      remoteVersion: known ? '$major.$minor.$patch' : null,
+      peerIsOlder: (flags & 0x04) != 0,
+      peerIsNewer: (flags & 0x08) != 0,
+      hasStreamV1: (flags & 0x10) != 0,
+      hasUniversalQr: (flags & 0x20) != 0,
+    );
+  }
+}
+
 /// Abstract backend interface wrapping all `koestream-ffi` operations.
 /// Allows clean dependency injection of a fake backend in widget tests.
 abstract class KoeStreamBackend {
@@ -175,6 +211,7 @@ abstract class KoeStreamBackend {
     bool restore = false,
   });
   ({int width, int height, int fps})? takeRemoteCaptureConfig();
+  PeerVersionStatus? getPeerVersionStatus();
 
   Stream<FfiStreamTelemetry> subscribeTelemetry();
   Stream<FfiPreviewFrame> subscribePreviewFrames();
@@ -192,6 +229,7 @@ class RustKoeStreamBackend implements KoeStreamBackend {
   int Function(int, int, int, int, int, int, int, int, int, int, int, int)?
       _remoteBenchCfgFn;
   int Function()? _takeRemoteCapCfgFn;
+  int Function()? _getPeerVersionStatusFn;
 
   String? _resolveLibraryPath() {
     if (Platform.isWindows) {
@@ -278,6 +316,10 @@ class RustKoeStreamBackend implements KoeStreamBackend {
       _takeRemoteCapCfgFn =
           dylib.lookupFunction<ffi.Uint64 Function(), int Function()>(
         'koestream_take_remote_capture_config',
+      );
+      _getPeerVersionStatusFn =
+          dylib.lookupFunction<ffi.Uint64 Function(), int Function()>(
+        'koestream_get_peer_version_status',
       );
     } catch (_) {}
     _initialized = true;
@@ -424,6 +466,13 @@ class RustKoeStreamBackend implements KoeStreamBackend {
 
   @override
   Future<void> restartVirtualCamera() => frb.restartVirtualCamera();
+
+  @override
+  PeerVersionStatus? getPeerVersionStatus() {
+    final fn = _getPeerVersionStatusFn;
+    if (fn == null) return null;
+    return PeerVersionStatus.fromPacked(fn());
+  }
 
   @override
   Future<int> sendFilesToPeer({required List<String> filePaths}) =>

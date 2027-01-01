@@ -112,3 +112,10 @@ pub extern "C" fn koestream_take_remote_capture_config() -> u64 {
     };
     ((w as u64) << 32) | (((h & 0xFFFF) as u64) << 16) | ((fps & 0xFFFF) as u64)
 }
+
+/// Returns a packed 64-bit peer version & capability status for the active desktop connection.
+/// `0` means no peer is connected.
+#[no_mangle]
+pub extern "C" fn koestream_get_peer_version_status() -> u64 {
+    runtime::runtime().peer_version_status_packed()
+}

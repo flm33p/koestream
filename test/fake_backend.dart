@@ -8,6 +8,7 @@ class FakeKoeStreamBackend implements KoeStreamBackend {
   bool serverRunning = false;
   bool confirmIncomingTransfers = true;
   bool requirePairingUntilPaired = false;
+  PeerVersionStatus? peerVersionStatus;
   FfiStreamConfig? lastServerConfig;
   String? lastConnectedUri;
 
@@ -242,6 +243,9 @@ class FakeKoeStreamBackend implements KoeStreamBackend {
 
   @override
   ({int width, int height, int fps})? takeRemoteCaptureConfig() => null;
+
+  @override
+  PeerVersionStatus? getPeerVersionStatus() => peerVersionStatus;
 
   @override
   Stream<FfiStreamTelemetry> subscribeTelemetry() => _telemetryCtrl.stream;

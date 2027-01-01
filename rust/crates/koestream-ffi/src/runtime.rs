@@ -177,6 +177,8 @@ struct ConnectedPeerState {
     cert_sha256: Option<[u8; 32]>,
     active_uri: String,
     cipher_suite: String,
+    peer_app_version: String,
+    peer_capabilities: Vec<String>,
 }
 
 /// Global headless Rust runtime backing `flutter_rust_bridge` v2 API calls.
@@ -1335,6 +1337,8 @@ impl KoeStreamRuntime {
                 cert_sha256: session.cert_sha256,
                 active_uri: uri.clone(),
                 cipher_suite: session.cipher_suite,
+                peer_app_version: info.app_version,
+                peer_capabilities: info.capabilities,
             });
             *self.client_transport.lock().await = Some(transport);
             self.ensure_telemetry_loop().await;
@@ -1386,6 +1390,41 @@ impl KoeStreamRuntime {
 
     pub fn set_audio_output_index(&self, idx: i32) {
         self.selected_audio_output_idx.store(idx, Ordering::Relaxed);
+    }
+
+    /// Returns a packed 64-bit status of the connected peer's app version and capabilities.
+    /// Returns `0` when no peer is connected.
+    pub fn peer_version_status_packed(&self) -> u64 {
+        let peer = self.block_on(async { self.connected_peer.read().await.clone() });
+        let Some(p) = peer else {
+            return 0;
+        };
+        let mut flags: u16 = 0x01; // connected
+        let local = koestream_transport::control::parse_semver_triple(env!("CARGO_PKG_VERSION"))
+            .unwrap_or((1, 0, 0));
+        let (maj, min, pat) = match koestream_transport::control::parse_semver_triple(&p.peer_app_version)
+        {
+            Some(v) => {
+                flags |= 0x02; // version_known
+                if v < local {
+                    flags |= 0x04; // peer_is_older
+                } else if v > local {
+                    flags |= 0x08; // peer_is_newer
+                }
+                v
+            }
+            None => {
+                flags |= 0x04; // legacy peer without app_version is older
+                (0, 0, 0)
+            }
+        };
+        if p.peer_capabilities.iter().any(|c| c == "stream_v1") {
+            flags |= 0x10;
+        }
+        if p.peer_capabilities.iter().any(|c| c == "universal_qr") {
+            flags |= 0x20;
+        }
+        ((maj as u64) << 48) | ((min as u64) << 32) | ((pat as u64) << 16) | (flags as u64)
     }
 
     pub fn virtual_driver_status(&self) -> FfiVirtualDriverStatus {

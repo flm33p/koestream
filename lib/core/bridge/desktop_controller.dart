@@ -147,6 +147,8 @@ class DesktopController extends ChangeNotifier {
   bool _lastConnectRequiredPairing = false;
   String? _connectedEndpoint;
   String? _connectedDeviceId;
+  PeerVersionStatus? _peerVersionStatus;
+  bool _peerVersionBannerDismissed = false;
   bool _wasTelemetryConnected = false;
   Timer? _reconnectTimer;
   final Set<String> _suppressedAutoConnectIds = {};
@@ -207,6 +209,8 @@ class DesktopController extends ChangeNotifier {
   String? get lastError => _lastError;
   bool get lastConnectRequiredPairing => _lastConnectRequiredPairing;
   String? get connectedEndpoint => _connectedEndpoint;
+  PeerVersionStatus? get peerVersionStatus => _peerVersionStatus;
+  bool get peerVersionBannerDismissed => _peerVersionBannerDismissed;
   bool get isConnected => _telemetry.connected || _connectedEndpoint != null;
   bool get isBenchmarking => _isBenchmarking;
   int get benchmarkRemainingSecs => _benchmarkRemainingSecs;
@@ -263,6 +267,8 @@ class DesktopController extends ChangeNotifier {
           _wasTelemetryConnected = false;
           _connectedEndpoint = null;
           _connectedDeviceId = null;
+          _peerVersionStatus = null;
+          _peerVersionBannerDismissed = false;
           _latestPreviewFrame = null;
           if (_autoConnectPaired &&
               (droppedId == null ||
@@ -446,6 +452,8 @@ class DesktopController extends ChangeNotifier {
       _wasTelemetryConnected = false;
       _adbMissing = false;
       _connectedEndpoint = '127.0.0.1:8765';
+      _peerVersionStatus = backend.getPeerVersionStatus();
+      _peerVersionBannerDismissed = false;
       await backend.setPreviewEnabled(enabled: _selectedTabIndex == 1);
       _maybeTriggerVirtualMicGuide();
       notifyListeners();
@@ -543,6 +551,8 @@ class DesktopController extends ChangeNotifier {
         _suppressedAutoConnectIds.remove(resolvedId);
       }
       _trustedPeers = await backend.listTrustedPeers();
+      _peerVersionStatus = backend.getPeerVersionStatus();
+      _peerVersionBannerDismissed = false;
       await backend.setPreviewEnabled(enabled: _selectedTabIndex == 1);
       _maybeTriggerVirtualMicGuide();
       notifyListeners();
@@ -584,7 +594,14 @@ class DesktopController extends ChangeNotifier {
     _wasTelemetryConnected = false;
     _connectedEndpoint = null;
     _connectedDeviceId = null;
+    _peerVersionStatus = null;
+    _peerVersionBannerDismissed = false;
     _latestPreviewFrame = null;
+    notifyListeners();
+  }
+
+  void dismissPeerVersionBanner() {
+    _peerVersionBannerDismissed = true;
     notifyListeners();
   }
 

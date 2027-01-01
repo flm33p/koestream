@@ -102,4 +102,22 @@ void main() {
       isTrue,
     );
   });
+
+  test('PeerVersionStatus.fromPacked decodes version and flags accurately', () {
+    expect(PeerVersionStatus.fromPacked(0), isNull);
+    final packedOlder = (1 << 48) | (0 << 32) | (0 << 16) | 0x37;
+    final older = PeerVersionStatus.fromPacked(packedOlder)!;
+    expect(older.remoteVersion, '1.0.0');
+    expect(older.peerIsOlder, isTrue);
+    expect(older.peerIsNewer, isFalse);
+    expect(older.hasStreamV1, isTrue);
+    expect(older.hasUniversalQr, isTrue);
+    expect(older.hasMismatch, isTrue);
+
+    final packedNewer = (1 << 48) | (2 << 32) | (0 << 16) | 0x0B;
+    final newer = PeerVersionStatus.fromPacked(packedNewer)!;
+    expect(newer.remoteVersion, '1.2.0');
+    expect(newer.peerIsNewer, isTrue);
+    expect(newer.peerIsOlder, isFalse);
+  });
 }

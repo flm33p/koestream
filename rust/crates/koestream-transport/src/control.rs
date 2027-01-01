@@ -553,6 +553,25 @@ pub struct NodeInfoResponse {
     pub cert_sha256_hex: String,
     pub active_uri: String,
     pub cipher_suite: String,
+    #[serde(default)]
+    pub app_version: String,
+    #[serde(default)]
+    pub capabilities: Vec<String>,
+}
+
+/// Parses a `vX.Y.Z` / `X.Y.Z+build` SemVer string into `(major, minor, patch)`.
+pub fn parse_semver_triple(raw: &str) -> Option<(u16, u16, u16)> {
+    let trimmed = raw.trim();
+    let trimmed = trimmed
+        .strip_prefix('v')
+        .or_else(|| trimmed.strip_prefix('V'))
+        .unwrap_or(trimmed);
+    let core = trimmed.split(['-', '+']).next()?.trim();
+    let mut parts = core.split('.');
+    let major = parts.next()?.parse::<u16>().ok()?;
+    let minor = parts.next()?.parse::<u16>().ok()?;
+    let patch = parts.next()?.parse::<u16>().ok()?;
+    Some((major, minor, patch))
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -915,6 +934,12 @@ async fn dispatch_control_request(
                 cert_sha256_hex: hex::encode(state.cert.cert_sha256),
                 active_uri: build_active_uri(&cfg),
                 cipher_suite: cipher_suite_label(&cfg).to_string(),
+                app_version: env!("CARGO_PKG_VERSION").to_string(),
+                capabilities: vec![
+                    "stream_v1".to_string(),
+                    "universal_qr".to_string(),
+                    "version_check_v1".to_string(),
+                ],
             };
             HttpResponse::json(200, "OK", &info)
         }
@@ -1725,5 +1750,42 @@ impl ControlClient {
             )));
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod version_tests {
+    use super::*;
+
+    #[test]
+    fn parses_semver_variants() {
+        assert_eq!(parse_semver_triple("1.0.1"), Some((1, 0, 1)));
+        assert_eq!(parse_semver_triple("v1.2.3+4"), Some((1, 2, 3)));
+        assert_eq!(parse_semver_triple("V2.0.0-beta.1"), Some((2, 0, 0)));
+        assert_eq!(parse_semver_triple(""), None);
+        assert_eq!(parse_semver_triple("invalid"), None);
+    }
+
+    #[test]
+    fn legacy_node_info_json_defaults_version_and_capabilities() {
+        let raw = r#"{
+            "peer_id": "p1",
+            "display_name": "Phone",
+            "protocol": "webrtc",
+            "security_mode": "open",
+            "control_port": 8765,
+            "rtsp_port": 8554,
+            "srt_port": 9000,
+            "whep_port": 8768,
+            "x25519_pub_hex": "",
+            "mlkem768_ek_hex": "",
+            "mlkem768_commit_hex": "",
+            "cert_sha256_hex": "",
+            "active_uri": "",
+            "cipher_suite": ""
+        }"#;
+        let parsed: NodeInfoResponse = serde_json::from_str(raw).unwrap();
+        assert!(parsed.app_version.is_empty());
+        assert!(parsed.capabilities.is_empty());
     }
 }
