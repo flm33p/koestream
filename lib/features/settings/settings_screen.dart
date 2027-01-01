@@ -1,3 +1,5 @@
+import 'dart:io';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../core/bridge/desktop_controller.dart';
@@ -8,6 +10,7 @@ import '../../core/updater/update_controller.dart';
 import '../../core/version/app_version.dart';
 import 'shortcuts_editor.dart';
 import 'virtual_drivers_section.dart';
+import 'virtual_mic_guide_dialog.dart';
 
 /// Desktop Settings tab in borderless hairline studio style.
 class SettingsScreen extends StatelessWidget {
@@ -208,6 +211,10 @@ class SettingsScreen extends StatelessWidget {
                 onOpenVbCable: controller.openVbCableDownloadPage,
                 onInstallVoiceMeeterWinget:
                     controller.launchVoiceMeeterWingetInstall,
+                onOpenVirtualMicGuide:
+                    (kDebugMode && !kIsWeb && Platform.isWindows)
+                        ? () => VirtualMicGuideDialog.show(context, controller)
+                        : null,
               ),
               const SizedBox(height: 22),
               KoeSectionHeader(title: i18n.tr('settings_updates_section')),

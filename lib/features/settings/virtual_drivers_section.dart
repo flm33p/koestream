@@ -44,6 +44,7 @@ class VirtualDriversSection extends StatelessWidget {
   final VoidCallback? onRegisterVcam;
   final VoidCallback? onOpenVbCable;
   final VoidCallback? onInstallVoiceMeeterWinget;
+  final VoidCallback? onOpenVirtualMicGuide;
 
   const VirtualDriversSection({
     super.key,
@@ -53,6 +54,7 @@ class VirtualDriversSection extends StatelessWidget {
     this.onRegisterVcam,
     this.onOpenVbCable,
     this.onInstallVoiceMeeterWinget,
+    this.onOpenVirtualMicGuide,
   });
 
   Widget _statusChip(
@@ -156,6 +158,13 @@ class VirtualDriversSection extends StatelessWidget {
               icon: const Icon(Icons.refresh_rounded, size: 15),
               label: Text(i18n.tr('settings_vmic_rescan')),
             ),
+            if (onOpenVirtualMicGuide != null)
+              OutlinedButton.icon(
+                key: const Key('debug_open_vmic_guide_btn'),
+                onPressed: onOpenVirtualMicGuide,
+                icon: const Icon(Icons.help_outline_rounded, size: 15),
+                label: Text(i18n.tr('vmic_banner_guide_btn')),
+              ),
           ],
         ),
         if (!status.virtualAudioAvailable) ...[
