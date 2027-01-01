@@ -2,7 +2,7 @@
 
 # KoeStream
 
-**Convierte tu teléfono Android en una cámara y micrófono virtual de baja latencia por Wi-Fi o USB para Windows y Linux — sin cuentas, sin nube y con cifrado post-cuántico de extremo a extremo.**
+**Conecta tu móvil Android al PC por Wi-Fi o cable USB y úsalo como webcam para videollamadas y/o como micrófono para tus programas en Windows y Linux. Sin cuentas, sin nube, con cifrado post-cuántico de extremo a extremo y mínima latencia. Además, puedes compartir archivos.**
 
 🇪🇸 **Español** | 🇬🇧 [Read in English](README.md)
 
