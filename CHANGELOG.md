@@ -2,6 +2,21 @@
 
 All notable changes to **KoeStream** are documented in this file in both English and Spanish, adhering to [Semantic Versioning](https://semver.org/) and [Conventional Commits](https://www.conventionalcommits.org/).
 
+## [v1.1.0] — 2027-01-01
+
+### 🇬🇧 English Release Notes / 🇪🇸 Notas de la Versión
+
+#### ✨ Highlights / Novedades Principales
+- **Optional Offline Local Dictation (Desktop — Windows & Linux)**: Extensible Rust `LocalSttEngine` architecture with on-demand dynamic **ONNX Runtime v1.24.4** + MIT **Moonshine Streaming Tiny** (`es` and `en`, ~48–49 MB each), verified with SHA-256. Reads phone PCM directly (no VB-CABLE needed), types at the active cursor (`SendInput` on Windows; `wtype`/`xdotool`/clipboard fallback on Linux), and supports a customizable always-active shortcut (`Ctrl + Alt + D` default). / Dictado local offline opcional en escritorio con descarga bajo demanda verificada con SHA-256, escritura directa en el cursor y atajo personalizable sin necesidad de VB-CABLE.
+- **In-App SHA-256 Verified Updater & Peer Version Check**: Daily non-blocking check against GitHub Releases with SHA-256 verified 1-click install on Windows & Android, plus `app_version` / `capabilities` advertisement in `/api/info` to surface peer version mismatches. / Actualizador integrado verificado con SHA-256 en 1 clic (Windows y Android) y aviso de desfase de versión entre PC y móvil.
+- **Universal HTTPS QR Pairing & Auto-Open Modal**: Scannable `https://koestream.flm33p.com/pair#data=...` QR links with Android deep-link support, automatic QR modal opening when connecting to an unpaired PQC phone, and improved sender awaiting-acceptance feedback for file transfers. / Enlaces QR universales HTTPS con deep-link en Android, apertura automática del QR al conectar a un móvil no vinculado y feedback de espera de aceptación al enviar archivos.
+- **Desktop & Mobile UX Overhaul**: Dedicated **Video** and **Audio** tabs on Desktop, compact `LayoutBuilder`-safe sidebar animation, streamlined Settings (merged Transfers into System Behavior, paired Theme & Language under **Appearance & Language**, removed redundant Frame Keep-Alive toggle, localized virtual driver chips and `Mute/Unmute`), guided 3-step Windows **VB-CABLE** assistant + zero-download `Win + H` option, and Mobile **Paired Devices** + **Language** inside Configuration. / Pestañas separadas de **Vídeo** y **Audio**, configuración más limpia, guía de 3 pasos de **VB-CABLE** + opción `Win + H` sin descargas en Windows, y dispositivos vinculados + idioma dentro de Configuración en el móvil.
+
+#### 🐛 Fixes / Correcciones
+- Request IDR keyframes on connect/PLI (using `str0m` `direct_api().stream_rx_by_mid` in `rtp_mode`) and harden WMF decoder & preview mount on first connect. / Solicitud de keyframes IDR al conectar/PLI y mejora del montaje inicial de la preview y decodificador WMF.
+- Fit Desktop window safely to monitor work area, disable tray-minimize by default, and enforce single instance on Windows/Linux. / Ajuste automático de ventana al área de trabajo, minimizar a bandeja desactivado por defecto e instancia única.
+- Serialize `koestream-ffi` integration tests sharing the global runtime singleton. / Serialización de tests de integración FFI sobre el singleton global.
+
 ## [v1.0.1] — 2026-12-30
 
 ### 🇬🇧 English Release Notes / 🇪🇸 Notas de la Versión
