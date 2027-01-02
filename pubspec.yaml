@@ -5,7 +5,7 @@ description: >-
   (X25519 + ML-KEM-768), multi-protocol transport (WebRTC, RTSP 1.0/2.0, SRT),
   and native OS media pipelines for Android, Windows, and Linux.
 publish_to: 'none'
-version: 1.1.0+3
+version: 1.1.1+4
 
 environment:
   sdk: '>=3.3.0 <4.0.0'
