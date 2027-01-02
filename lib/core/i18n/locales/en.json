@@ -404,5 +404,10 @@
   "audio_mute_btn": "Mute",
   "audio_unmute_btn": "Unmute",
   "settings_vmic_chip_ready": "Virtual Mic: {name}",
-  "settings_vmic_chip_missing": "Virtual Mic: Not configured"
+  "settings_vmic_chip_missing": "Virtual Mic: Not configured",
+  "mobile_standby_status": "Standby · Camera & mic paused",
+  "mobile_standby_dial_sub": "Waiting for PC · Zero battery drain",
+  "mobile_streaming_live": "Streaming live",
+  "mobile_standby_toggle_title": "Idle standby (pause camera & mic)",
+  "mobile_standby_toggle_desc": "Keeps the server open and wakes camera & microphone automatically when a PC connects."
 }

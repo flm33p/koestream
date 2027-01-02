@@ -493,7 +493,10 @@ class _MobileServerScreenState extends State<MobileServerScreen>
   }) {
     final colors = AppThemeColors.of(context);
     final isRunning = ctrl.serverRunning;
-    final ringColor = isRunning ? colors.coralRed : colors.border;
+    final isStandby = ctrl.isInStandby;
+    final ringColor = isRunning
+        ? (isStandby ? colors.signalTeal : colors.coralRed)
+        : colors.border;
 
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -548,12 +551,19 @@ class _MobileServerScreenState extends State<MobileServerScreen>
                           ? const Color(0xFF0E1012)
                           : colors.primaryAccent,
                       border: isRunning
-                          ? Border.all(color: colors.coralRed, width: 2)
+                          ? Border.all(
+                              color: isStandby
+                                  ? colors.signalTeal
+                                  : colors.coralRed,
+                              width: 2,
+                            )
                           : null,
                       boxShadow: [
                         BoxShadow(
                           color: (isRunning
-                                  ? colors.coralRed
+                                  ? (isStandby
+                                      ? colors.signalTeal
+                                      : colors.coralRed)
                                   : colors.primaryAccent)
                               .withValues(alpha: isRunning ? 0.20 : 0.16),
                           blurRadius: 34,
@@ -602,9 +612,23 @@ class _MobileServerScreenState extends State<MobileServerScreen>
           style: KoeStreamTheme.mono(
             context: context,
             fontSize: 12,
-            color: isRunning ? colors.pulseGreen : colors.textMuted,
+            color: isRunning
+                ? (isStandby ? colors.signalTeal : colors.pulseGreen)
+                : colors.textMuted,
           ),
         ),
+        if (isRunning) ...[
+          const SizedBox(height: 4),
+          Text(
+            isStandby
+                ? i18n.tr('mobile_standby_dial_sub')
+                : i18n.tr('mobile_streaming_live'),
+            style: TextStyle(
+              fontSize: 11.5,
+              color: isStandby ? colors.signalTeal : colors.pulseGreen,
+            ),
+          ),
+        ],
       ],
     );
   }
@@ -1003,6 +1027,14 @@ class _MobileServerScreenState extends State<MobileServerScreen>
                       ),
                     ],
                     const SizedBox(height: 12),
+                    KoeHairlineSwitch(
+                      key: const Key('mobile_standby_when_idle_switch'),
+                      title: i18n.tr('mobile_standby_toggle_title'),
+                      subtitle: i18n.tr('mobile_standby_toggle_desc'),
+                      value: ctrl.standbyWhenIdle,
+                      onChanged: ctrl.setStandbyWhenIdle,
+                    ),
+                    const SizedBox(height: 4),
                     Align(
                       alignment: Alignment.centerLeft,
                       child: TextButton.icon(
@@ -1114,7 +1146,11 @@ class _MobileServerScreenState extends State<MobileServerScreen>
                       width: 8,
                       height: 8,
                       decoration: BoxDecoration(
-                        color: isRunning ? colors.pulseGreen : colors.textMuted,
+                        color: isRunning
+                            ? (ctrl.isInStandby
+                                ? colors.signalTeal
+                                : colors.pulseGreen)
+                            : colors.textMuted,
                         shape: BoxShape.circle,
                       ),
                     ),
@@ -1164,23 +1200,37 @@ class _MobileServerScreenState extends State<MobileServerScreen>
                                   Icon(
                                     ctrl.connectedClients > 0
                                         ? Icons.computer
-                                        : Icons.portable_wifi_off_outlined,
+                                        : (ctrl.isInStandby
+                                            ? Icons.hourglass_top_rounded
+                                            : Icons
+                                                .portable_wifi_off_outlined),
                                     size: 16,
                                     color: ctrl.connectedClients > 0
                                         ? colors.pulseGreen
-                                        : colors.textMuted,
+                                        : (ctrl.isInStandby
+                                            ? colors.signalTeal
+                                            : colors.textMuted),
                                   ),
                                   const SizedBox(width: 8),
                                   Expanded(
                                     child: Text(
                                       ctrl.connectedClients > 0
                                           ? '${i18n.tr("connected_clients")}: ${ctrl.connectedClients}'
-                                          : i18n.tr('waiting_clients'),
+                                          : (ctrl.isInStandby
+                                              ? i18n.tr('mobile_standby_status')
+                                              : i18n.tr('waiting_clients')),
+                                      key: ctrl.isInStandby &&
+                                              ctrl.connectedClients == 0
+                                          ? const Key(
+                                              'mobile_standby_status_text')
+                                          : null,
                                       style: TextStyle(
                                         fontSize: 13,
                                         color: ctrl.connectedClients > 0
                                             ? colors.pulseGreen
-                                            : colors.textMuted,
+                                            : (ctrl.isInStandby
+                                                ? colors.signalTeal
+                                                : colors.textMuted),
                                       ),
                                     ),
                                   ),
