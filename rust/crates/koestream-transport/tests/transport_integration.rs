@@ -1362,3 +1362,219 @@ async fn file_transfer_stream_v1_corrupt_sha256_rejected() {
 
     srv.shutdown().await;
 }
+
+#[tokio::test]
+async fn rtsp_server_live_active_clients_interleaved_rtcp_and_disconnect_cleanup() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::TcpStream;
+
+    async fn read_rtsp_head(stream: &mut TcpStream) -> String {
+        let mut buf = Vec::new();
+        let mut tmp = [0u8; 1024];
+        loop {
+            let n = tokio::time::timeout(Duration::from_secs(2), stream.read(&mut tmp))
+                .await
+                .expect("rtsp read timeout")
+                .expect("rtsp read io");
+            assert!(n > 0, "unexpected EOF waiting for RTSP response");
+            buf.extend_from_slice(&tmp[..n]);
+            if let Some(pos) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+                return String::from_utf8_lossy(&buf[..pos + 4]).to_string();
+            }
+        }
+    }
+
+    let mut srv_cfg = loopback_config(StreamingProtocol::Rtsp, SecurityMode::Open);
+    srv_cfg.rtsp.transport_mode = RtspTransportMode::TcpInterleaved;
+    let sessions = Arc::new(SessionRegistry::new());
+    let mut server = RtspTransport::new(srv_cfg, sessions);
+    let uri = server.start_server().await.expect("rtsp start");
+    let port = server.bound_port();
+    assert_eq!(server.stats().active_clients, 0);
+
+    // 1. Connect raw RTSP TCP interleaved client (like OBS/FFmpeg/VLC).
+    let mut tcp = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+
+    // OPTIONS advertises GET_PARAMETER
+    tcp.write_all(format!("OPTIONS {uri} RTSP/1.0\r\nCSeq: 1\r\n\r\n").as_bytes())
+        .await
+        .unwrap();
+    let opt_resp = read_rtsp_head(&mut tcp).await;
+    assert!(opt_resp.contains("200 OK"), "OPTIONS resp: {opt_resp}");
+    assert!(
+        opt_resp.contains("GET_PARAMETER"),
+        "OPTIONS Public should advertise GET_PARAMETER: {opt_resp}"
+    );
+
+    // SETUP (TCP interleaved)
+    tcp.write_all(
+        format!(
+            "SETUP {uri}/trackID=0 RTSP/1.0\r\nCSeq: 2\r\nTransport: RTP/AVP/TCP;unicast;interleaved=0-1\r\n\r\n"
+        )
+        .as_bytes(),
+    )
+    .await
+    .unwrap();
+    let setup_resp = read_rtsp_head(&mut tcp).await;
+    assert!(setup_resp.contains("200 OK"), "SETUP resp: {setup_resp}");
+    let session_id = setup_resp
+        .lines()
+        .find_map(|l| l.strip_prefix("Session:").map(|s| s.trim().to_string()))
+        .expect("Session header");
+
+    // PLAY -> active_clients becomes 1 even with zero outbound media frames
+    tcp.write_all(
+        format!("PLAY {uri} RTSP/1.0\r\nCSeq: 3\r\nSession: {session_id}\r\n\r\n").as_bytes(),
+    )
+    .await
+    .unwrap();
+    let play_resp = read_rtsp_head(&mut tcp).await;
+    assert!(play_resp.contains("200 OK"), "PLAY resp: {play_resp}");
+    assert_eq!(server.stats().active_clients, 1);
+
+    // Send binary interleaved RTCP Receiver Report (non-UTF8 bytes) followed by GET_PARAMETER keepalive.
+    let mut rtcp_and_keepalive = Vec::new();
+    rtcp_and_keepalive.extend_from_slice(&[
+        b'$', 1, 0, 8, 0x80, 0xC9, 0x00, 0x01, 0xDE, 0xAD, 0xBE, 0xEF,
+    ]);
+    rtcp_and_keepalive.extend_from_slice(
+        format!("GET_PARAMETER {uri} RTSP/1.0\r\nCSeq: 4\r\nSession: {session_id}\r\n\r\n")
+            .as_bytes(),
+    );
+    tcp.write_all(&rtcp_and_keepalive).await.unwrap();
+    let gp_resp = read_rtsp_head(&mut tcp).await;
+    assert!(
+        gp_resp.contains("200 OK"),
+        "GET_PARAMETER after binary RTCP must succeed: {gp_resp}"
+    );
+    assert_eq!(server.stats().active_clients, 1);
+
+    // TEARDOWN cleans up active_clients -> 0
+    tcp.write_all(
+        format!("TEARDOWN {uri} RTSP/1.0\r\nCSeq: 5\r\nSession: {session_id}\r\n\r\n").as_bytes(),
+    )
+    .await
+    .unwrap();
+    let td_resp = read_rtsp_head(&mut tcp).await;
+    assert!(td_resp.contains("200 OK"), "TEARDOWN resp: {td_resp}");
+    drop(tcp);
+
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(2);
+    while server.stats().active_clients != 0 && tokio::time::Instant::now() < deadline {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert_eq!(
+        server.stats().active_clients,
+        0,
+        "RTSP active_clients must drop to 0 after TEARDOWN"
+    );
+
+    // 2. Abrupt EOF disconnect without TEARDOWN also cleans up active_clients -> 0
+    let mut tcp2 = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+    tcp2.write_all(
+        format!(
+            "SETUP {uri}/trackID=0 RTSP/1.0\r\nCSeq: 1\r\nTransport: RTP/AVP/TCP;unicast;interleaved=0-1\r\n\r\n"
+        )
+        .as_bytes(),
+    )
+    .await
+    .unwrap();
+    let _ = read_rtsp_head(&mut tcp2).await;
+    tcp2.write_all(format!("PLAY {uri} RTSP/1.0\r\nCSeq: 2\r\n\r\n").as_bytes())
+        .await
+        .unwrap();
+    let _ = read_rtsp_head(&mut tcp2).await;
+    assert_eq!(server.stats().active_clients, 1);
+
+    drop(tcp2);
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(2);
+    while server.stats().active_clients != 0 && tokio::time::Instant::now() < deadline {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert_eq!(
+        server.stats().active_clients,
+        0,
+        "RTSP active_clients must drop to 0 after abrupt EOF"
+    );
+
+    server.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn srt_server_live_active_clients_and_idle_disconnect_cleanup() {
+    let srv_cfg = loopback_config(StreamingProtocol::Srt, SecurityMode::Open);
+    let sessions = Arc::new(SessionRegistry::new());
+    let mut server = SrtTransport::new(srv_cfg.clone(), sessions.clone());
+    let uri = server.start_server().await.expect("srt start");
+    assert_eq!(server.stats().active_clients, 0);
+
+    let mut client = SrtTransport::new(srv_cfg, sessions);
+    client
+        .connect_client(&uri, None)
+        .await
+        .expect("srt client connect");
+
+    // No media frames sent: active_clients must still reflect 1.
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(2);
+    while server.stats().active_clients != 1 && tokio::time::Instant::now() < deadline {
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    assert_eq!(
+        server.stats().active_clients,
+        1,
+        "SRT active_clients should be 1 immediately after connect without sending media"
+    );
+
+    // Disconnect client while idle (no media frames sent): active_clients must drop to 0.
+    client.shutdown().await.unwrap();
+
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(4);
+    while server.stats().active_clients != 0 && tokio::time::Instant::now() < deadline {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert_eq!(
+        server.stats().active_clients,
+        0,
+        "SRT active_clients must drop to 0 on idle client disconnect"
+    );
+
+    server.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn webrtc_server_live_active_clients_without_media_frames() {
+    let srv_cfg = loopback_config(StreamingProtocol::WebRtc, SecurityMode::Open);
+    let mut server = WebRtcTransport::new(srv_cfg.clone());
+    let uri = server.start_server().await.expect("whep start");
+    assert_eq!(server.stats().active_clients, 0);
+
+    let mut client = WebRtcTransport::new(srv_cfg);
+    client
+        .connect_client(&uri, None)
+        .await
+        .expect("whep client connect");
+
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(2);
+    while server.stats().active_clients != 1 && tokio::time::Instant::now() < deadline {
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    assert_eq!(
+        server.stats().active_clients,
+        1,
+        "WebRTC active_clients should be 1 immediately after connect without sending media"
+    );
+
+    client.shutdown().await.unwrap();
+
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(2);
+    while server.stats().active_clients != 0 && tokio::time::Instant::now() < deadline {
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    assert_eq!(
+        server.stats().active_clients,
+        0,
+        "WebRTC active_clients must drop to 0 after WHEP DELETE / shutdown"
+    );
+
+    server.shutdown().await.unwrap();
+}

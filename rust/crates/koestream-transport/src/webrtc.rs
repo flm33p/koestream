@@ -958,6 +958,17 @@ impl MediaTransport for WebRtcTransport {
     }
 
     fn stats(&self) -> TransportStats {
+        if let Some(state) = &self.server_state {
+            let mut st = state
+                .stats
+                .try_lock()
+                .map(|s| s.clone())
+                .unwrap_or_else(|_| self.stats.try_lock().map(|s| s.clone()).unwrap_or_default());
+            if let Ok(peers) = state.peers.try_read() {
+                st.active_clients = peers.len();
+            }
+            return st;
+        }
         self.stats.try_lock().map(|s| s.clone()).unwrap_or_default()
     }
 
