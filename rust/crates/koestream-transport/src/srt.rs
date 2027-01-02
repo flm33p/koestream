@@ -1,4 +1,5 @@
 use std::net::SocketAddr;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -17,7 +18,7 @@ use srt_protocol::packet::ServerRejectReason;
 use srt_protocol::settings::{KeySettings, Passphrase};
 use srt_tokio::{SrtListener, SrtSocket};
 use tokio::net::UdpSocket;
-use tokio::sync::{mpsc, oneshot, Mutex, RwLock};
+use tokio::sync::{mpsc, oneshot, Mutex, Notify, RwLock};
 use tokio::task::JoinHandle;
 use tracing::{debug, warn};
 
@@ -32,12 +33,15 @@ const OPEN_TS_CHUNK_BYTES: usize = 7 * TS_PACKET_SIZE; // 1316 bytes
 const PQC_TS_CHUNK_BYTES: usize = 6 * TS_PACKET_SIZE; // 1128 bytes (+ 28B AEAD <= 1316B)
 
 struct SrtClientSender {
+    id: u64,
     tx: mpsc::Sender<Vec<u8>>,
     cipher: Option<Arc<Mutex<MediaCipher>>>,
 }
 
 struct SrtServerState {
     clients: RwLock<Vec<SrtClientSender>>,
+    next_client_id: AtomicU64,
+    shutdown_notify: Notify,
     muxer: Mutex<MpegTsMuxer>,
     stats: Mutex<TransportStats>,
 }
@@ -185,6 +189,8 @@ impl MediaTransport for SrtTransport {
         );
         let state = Arc::new(SrtServerState {
             clients: RwLock::new(Vec::new()),
+            next_client_id: AtomicU64::new(1),
+            shutdown_notify: Notify::new(),
             muxer: Mutex::new(muxer),
             stats: Mutex::new(TransportStats {
                 active_uri: self.active_uri.clone(),
@@ -267,16 +273,43 @@ impl MediaTransport for SrtTransport {
 
                             let (mut sock, cipher) = accepted;
                             let (tx, mut rx) = mpsc::channel::<Vec<u8>>(512);
-                            state.clients.write().await.push(SrtClientSender { tx, cipher });
+                            let client_id = state.next_client_id.fetch_add(1, Ordering::Relaxed);
                             {
-                                let count = state.clients.read().await.len();
+                                let mut clients = state.clients.write().await;
+                                clients.push(SrtClientSender {
+                                    id: client_id,
+                                    tx,
+                                    cipher,
+                                });
+                                let count = clients.len();
+                                drop(clients);
                                 state.stats.lock().await.active_clients = count;
                             }
 
-                            while let Some(payload) = rx.recv().await {
-                                if sock.send((Instant::now(), Bytes::from(payload))).await.is_err() {
-                                    break;
+                            loop {
+                                tokio::select! {
+                                    _ = state.shutdown_notify.notified() => break,
+                                    maybe_payload = rx.recv() => {
+                                        let Some(payload) = maybe_payload else { break; };
+                                        if sock.send((Instant::now(), Bytes::from(payload))).await.is_err() {
+                                            break;
+                                        }
+                                    }
+                                    inbound = sock.try_next() => {
+                                        match inbound {
+                                            Ok(Some(_)) => {}
+                                            Ok(None) | Err(_) => break,
+                                        }
+                                    }
                                 }
+                            }
+
+                            {
+                                let mut clients = state.clients.write().await;
+                                clients.retain(|c| c.id != client_id);
+                                let count = clients.len();
+                                drop(clients);
+                                state.stats.lock().await.active_clients = count;
                             }
                             let _ = sock.close().await;
                         });
@@ -409,6 +442,17 @@ impl MediaTransport for SrtTransport {
     }
 
     fn stats(&self) -> TransportStats {
+        if let Some(state) = &self.server_state {
+            let mut st = state
+                .stats
+                .try_lock()
+                .map(|s| s.clone())
+                .unwrap_or_else(|_| self.stats.try_lock().map(|s| s.clone()).unwrap_or_default());
+            if let Ok(clients) = state.clients.try_read() {
+                st.active_clients = clients.len();
+            }
+            return st;
+        }
         self.stats.try_lock().map(|s| s.clone()).unwrap_or_default()
     }
 
@@ -417,6 +461,11 @@ impl MediaTransport for SrtTransport {
     }
 
     async fn shutdown(&mut self) -> Result<(), TransportError> {
+        if let Some(state) = self.server_state.take() {
+            state.shutdown_notify.notify_waiters();
+            state.clients.write().await.clear();
+            state.stats.lock().await.active_clients = 0;
+        }
         if let Some(tx) = self.server_shutdown_tx.take() {
             let _ = tx.send(());
         }

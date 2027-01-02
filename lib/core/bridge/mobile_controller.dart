@@ -15,9 +15,12 @@ class MobileController extends ChangeNotifier {
       MethodChannel('com.koestream.server/native');
 
   final KoeStreamBackend backend;
+  final Duration standbyGracePeriod;
 
   bool _initialized = false;
   bool _serverRunning = false;
+  bool _standbyWhenIdle = true;
+  bool _captureActive = false;
   bool _oledCurtainActive = false;
   bool _confirmIncomingTransfers = true;
   String _localIp = '127.0.0.1';
@@ -27,6 +30,7 @@ class MobileController extends ChangeNotifier {
   int _lastActiveClients = 0;
   BigInt _lastKeyframeRequests = BigInt.zero;
   Timer? _keyframeRetryTimer;
+  Timer? _idleStandbyTimer;
   String? _lastError;
 
   StreamPreset _activePreset = StreamPreset.videoCall;
@@ -52,12 +56,18 @@ class MobileController extends ChangeNotifier {
 
   final List<StreamSubscription<dynamic>> _subs = [];
 
-  MobileController({required this.backend}) {
+  MobileController({
+    required this.backend,
+    this.standbyGracePeriod = const Duration(seconds: 5),
+  }) {
     _activeUri = StreamConfigHelpers.buildActiveUri(_config, _localIp);
   }
 
   bool get initialized => _initialized;
   bool get serverRunning => _serverRunning;
+  bool get standbyWhenIdle => _standbyWhenIdle;
+  bool get captureActive => _captureActive;
+  bool get isInStandby => _serverRunning && !_captureActive;
   bool get oledCurtainActive => _oledCurtainActive;
   bool get confirmIncomingTransfers => _confirmIncomingTransfers;
   String get localIp => _localIp;
@@ -125,18 +135,41 @@ class MobileController extends ChangeNotifier {
         _connectedClients = t.activeClients;
         if (t.activeUri.isNotEmpty) _activeUri = t.activeUri;
         if (t.cipherSuite.isNotEmpty) _cipherSuite = t.cipherSuite;
-        if (_serverRunning && !_config.audioOnly && (clientJoined || kfRequested)) {
-          _requestNativeKeyFrame();
-          if (clientJoined) {
-            _keyframeRetryTimer?.cancel();
-            _keyframeRetryTimer = Timer(const Duration(milliseconds: 400), () {
-              if (_serverRunning && !_config.audioOnly) {
-                _requestNativeKeyFrame();
+        if (_serverRunning) {
+          var wokeFromStandby = false;
+          if (t.activeClients > 0) {
+            _idleStandbyTimer?.cancel();
+            _idleStandbyTimer = null;
+            if (!_captureActive) {
+              _startNativeCapture();
+              wokeFromStandby = true;
+            }
+          } else if (_standbyWhenIdle && _captureActive && _idleStandbyTimer == null) {
+            _idleStandbyTimer = Timer(standbyGracePeriod, () {
+              _idleStandbyTimer = null;
+              if (_serverRunning &&
+                  _standbyWhenIdle &&
+                  _connectedClients == 0 &&
+                  _captureActive) {
+                _stopNativeCapture();
+                notifyListeners();
               }
             });
           }
-        }
-        if (_serverRunning) {
+
+          if (!_config.audioOnly &&
+              (clientJoined || kfRequested || wokeFromStandby)) {
+            _requestNativeKeyFrame();
+            if (clientJoined || wokeFromStandby) {
+              _keyframeRetryTimer?.cancel();
+              _keyframeRetryTimer = Timer(const Duration(milliseconds: 400), () {
+                if (_serverRunning && _captureActive && !_config.audioOnly) {
+                  _requestNativeKeyFrame();
+                }
+              });
+            }
+          }
+
           final cap = backend.takeRemoteCaptureConfig();
           if (cap != null) {
             _config = StreamConfigHelpers.copyWith(
@@ -145,7 +178,9 @@ class MobileController extends ChangeNotifier {
               height: cap.height,
               fps: cap.fps,
             );
-            _startNativeCapture();
+            if (_captureActive || !_standbyWhenIdle || _connectedClients > 0) {
+              _startNativeCapture();
+            }
           }
         }
         notifyListeners();
@@ -339,7 +374,7 @@ class MobileController extends ChangeNotifier {
     try {
       if (_serverRunning) {
         _activeUri = await backend.updateServerConfig(config: next);
-        if (captureChanged) {
+        if (captureChanged && (_captureActive || !_standbyWhenIdle)) {
           _startNativeCapture();
         }
       } else {
@@ -363,17 +398,44 @@ class MobileController extends ChangeNotifier {
 
   Future<void> startServer() async {
     try {
+      _idleStandbyTimer?.cancel();
+      _idleStandbyTimer = null;
+      _keyframeRetryTimer?.cancel();
+      _keyframeRetryTimer = null;
       _lastActiveClients = 0;
       _lastKeyframeRequests = BigInt.zero;
+      _captureActive = false;
       final uri = await backend.startMobileServer(config: _config);
       _activeUri = uri;
       _serverRunning = true;
       _nativeChannel
           .invokeMethod<void>('startForegroundStreamService')
           .catchError((_) {});
-      _startNativeCapture();
+      if (!_standbyWhenIdle) {
+        _startNativeCapture();
+      }
     } catch (e) {
       _lastError = e.toString();
+    }
+    notifyListeners();
+  }
+
+  void setStandbyWhenIdle(bool enabled) {
+    if (_standbyWhenIdle == enabled) return;
+    _standbyWhenIdle = enabled;
+    unawaited(_saveSettings());
+    if (_serverRunning) {
+      if (!enabled) {
+        _idleStandbyTimer?.cancel();
+        _idleStandbyTimer = null;
+        if (!_captureActive) {
+          _startNativeCapture();
+        }
+      } else if (_connectedClients == 0 && _captureActive) {
+        _idleStandbyTimer?.cancel();
+        _idleStandbyTimer = null;
+        _stopNativeCapture();
+      }
     }
     notifyListeners();
   }
@@ -383,6 +445,7 @@ class MobileController extends ChangeNotifier {
   }
 
   void _startNativeCapture() {
+    _captureActive = true;
     _nativeChannel.invokeMethod<void>('startNativeCapture', {
       'audioOnly': _config.audioOnly,
       'micEnabled': _config.micEnabled,
@@ -400,18 +463,26 @@ class MobileController extends ChangeNotifier {
     }).catchError((_) {});
   }
 
+  void _stopNativeCapture() {
+    _captureActive = false;
+    _nativeChannel.invokeMethod<void>('stopNativeCapture').catchError((_) {});
+  }
+
   /// Restarts native Camera2/AudioRecord capture after leaving the QR scanner.
   void resumeNativeCaptureIfRunning() {
-    if (_serverRunning) {
+    if (_serverRunning && (_captureActive || !_standbyWhenIdle)) {
       _startNativeCapture();
     }
   }
 
   Future<void> stopServer() async {
+    _idleStandbyTimer?.cancel();
+    _idleStandbyTimer = null;
     _keyframeRetryTimer?.cancel();
     _keyframeRetryTimer = null;
     _lastActiveClients = 0;
     _lastKeyframeRequests = BigInt.zero;
+    _captureActive = false;
     try {
       await backend.stopMobileServer();
       _nativeChannel.invokeMethod<void>('stopNativeCapture').catchError((_) {});
@@ -599,6 +670,7 @@ class MobileController extends ChangeNotifier {
       if (map is! Map<String, dynamic>) return;
       _confirmIncomingTransfers =
           map['confirmIncomingTransfers'] as bool? ?? _confirmIncomingTransfers;
+      _standbyWhenIdle = map['standbyWhenIdle'] as bool? ?? _standbyWhenIdle;
       updateController.hydratePreferences(
         autoCheckEnabled: map['autoCheckUpdates'] as bool?,
         lastCheckIso: map['lastUpdateCheckIso']?.toString(),
@@ -716,6 +788,7 @@ class MobileController extends ChangeNotifier {
       await file.parent.create(recursive: true);
       final encoded = json.encode({
         'confirmIncomingTransfers': _confirmIncomingTransfers,
+        'standbyWhenIdle': _standbyWhenIdle,
         'autoCheckUpdates': updateController.autoCheckEnabled,
         'lastUpdateCheckIso': updateController.lastCheckAt?.toIso8601String(),
         'activePreset': _activePreset.index,
@@ -790,6 +863,8 @@ class MobileController extends ChangeNotifier {
 
   @override
   void dispose() {
+    _idleStandbyTimer?.cancel();
+    _idleStandbyTimer = null;
     _keyframeRetryTimer?.cancel();
     _keyframeRetryTimer = null;
     updateController.dispose();

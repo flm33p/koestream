@@ -209,6 +209,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Download release artifacts
         uses: actions/download-artifact@v4
@@ -229,14 +231,71 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           INPUT_TAG: ${{ github.event.inputs.tag }}
+          REPO: ${{ github.repository }}
         run: |
           TAG="${INPUT_TAG:-$GITHUB_REF_NAME}"
           if [[ ! "$TAG" =~ ^v ]]; then
             echo "Skipping release publish for non-version ref: $TAG"
             exit 0
           fi
+
+          PREV_TAG="$(git describe --tags --abbrev=0 "${TAG}^" 2>/dev/null || true)"
+          NOTES_FILE="/tmp/release_notes.md"
+          rm -f "$NOTES_FILE"
+
+          TAG="$TAG" PREV_TAG="$PREV_TAG" REPO="$REPO" NOTES_FILE="$NOTES_FILE" python3 - <<'PY'
+          import os, pathlib, re
+
+          tag = os.environ["TAG"]
+          prev_tag = os.environ.get("PREV_TAG", "").strip()
+          repo = os.environ.get("REPO", "flm33p/koestream")
+          notes_path = pathlib.Path(os.environ["NOTES_FILE"])
+          changelog_path = pathlib.Path("CHANGELOG.md")
+
+          if not changelog_path.exists():
+              raise SystemExit(0)
+
+          text = changelog_path.read_text(encoding="utf-8")
+          pattern = re.compile(
+              rf"^## \[{re.escape(tag)}\][^\n]*\n(.*?)(?=^## \[|\Z)",
+              re.MULTILINE | re.DOTALL,
+          )
+          match = pattern.search(text)
+          if not match:
+              raise SystemExit(0)
+
+          body = match.group(1).strip()
+          if not body:
+              raise SystemExit(0)
+
+          assets_table = (
+              "\n\n---\n\n"
+              "### 📦 Assets\n"
+              "| Platform | File |\n"
+              "| --- | --- |\n"
+              "| **Windows (Installer)** | `koestream-windows-x64-setup.exe` |\n"
+              "| **Windows (Portable)** | `koestream-windows-x64.zip` |\n"
+              "| **Android (ARM64 APK)** | `koestream-android.apk` |\n"
+              "| **Linux (x64)** | `koestream-linux-x64.tar.gz` |\n"
+              "| **Checksums** | `SHA256SUMS.txt` |\n"
+          )
+
+          compare_line = ""
+          if prev_tag:
+              compare_line = f"\n**Full Changelog**: https://github.com/{repo}/compare/{prev_tag}...{tag}\n"
+
+          notes_path.write_text(body + assets_table + compare_line, encoding="utf-8")
+          PY
+
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" release_assets/* --clobber
+            if [ -s "$NOTES_FILE" ]; then
+              gh release edit "$TAG" --notes-file "$NOTES_FILE"
+            fi
           else
-            gh release create "$TAG" release_assets/* --title "KoeStream $TAG" --generate-notes
+            if [ -s "$NOTES_FILE" ]; then
+              gh release create "$TAG" release_assets/* --title "KoeStream $TAG" --notes-file "$NOTES_FILE"
+            else
+              gh release create "$TAG" release_assets/* --title "KoeStream $TAG" --generate-notes
+            fi
           fi

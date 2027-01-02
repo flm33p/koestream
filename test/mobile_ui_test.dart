@@ -325,4 +325,163 @@ void main() {
     expect(find.textContaining('Waiting for Studio PC to accept'), findsOneWidget);
     expect(find.text('Accept & Download'), findsNothing);
   });
+
+  test(
+      'MobileController idle standby pauses native capture at 0 clients and wakes on client connect',
+      () async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    const channel = MethodChannel('com.koestream.server/native');
+    final invokedMethods = <String>[];
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+      invokedMethods.add(call.method);
+      return null;
+    });
+    addTearDown(() {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, null);
+    });
+
+    final backend = FakeKoeStreamBackend();
+    final controller = MobileController(
+      backend: backend,
+      standbyGracePeriod: const Duration(milliseconds: 80),
+    );
+    addTearDown(() {
+      controller.dispose();
+      backend.dispose();
+    });
+
+    await controller.initialize();
+    expect(controller.standbyWhenIdle, isTrue);
+
+    // 1. Starting server with standby enabled does NOT start native capture yet.
+    await controller.startServer();
+    expect(controller.serverRunning, isTrue);
+    expect(controller.isInStandby, isTrue);
+    expect(controller.captureActive, isFalse);
+    expect(invokedMethods, isNot(contains('startNativeCapture')));
+
+    // 2. Updating config while in standby must NOT wake capture.
+    await controller.updateConfig(
+      StreamConfigHelpers.copyWith(controller.config, fps: 60),
+    );
+    expect(controller.isInStandby, isTrue);
+    expect(invokedMethods, isNot(contains('startNativeCapture')));
+
+    // 3. Client connects -> wakes native capture + requests keyframe.
+    invokedMethods.clear();
+    backend.emitTelemetry(connected: true, activeClients: 1);
+    await Future<void>.delayed(const Duration(milliseconds: 30));
+    expect(controller.isInStandby, isFalse);
+    expect(controller.captureActive, isTrue);
+    expect(invokedMethods, contains('startNativeCapture'));
+    expect(invokedMethods, contains('requestKeyFrame'));
+
+    // 4. Client disconnects -> waits grace period -> stops native capture & returns to standby.
+    invokedMethods.clear();
+    backend.emitTelemetry(connected: false, activeClients: 0);
+    await Future<void>.delayed(const Duration(milliseconds: 30));
+    expect(controller.captureActive, isTrue, reason: 'still inside grace period');
+
+    await Future<void>.delayed(const Duration(milliseconds: 90));
+    expect(controller.isInStandby, isTrue);
+    expect(controller.captureActive, isFalse);
+    expect(invokedMethods, contains('stopNativeCapture'));
+
+    // 5. Disabling standby while server is running immediately starts native capture.
+    invokedMethods.clear();
+    controller.setStandbyWhenIdle(false);
+    expect(controller.standbyWhenIdle, isFalse);
+    expect(controller.isInStandby, isFalse);
+    expect(controller.captureActive, isTrue);
+    expect(invokedMethods, contains('startNativeCapture'));
+  });
+
+  testWidgets(
+      'MobileServerScreen displays standby status when running idle and exposes standby toggle in Advanced',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(540, 1200);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    final backend = FakeKoeStreamBackend();
+    final prefs = AppPreferencesController()..setLanguage('en');
+    final controller = MobileController(backend: backend);
+    addTearDown(() {
+      controller.dispose();
+      prefs.dispose();
+      backend.dispose();
+    });
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: KoeStreamTheme.dark(),
+        locale: const Locale('en'),
+        supportedLocales: AppLocalizations.supportedLocales,
+        localizationsDelegates: const [
+          AppLocalizations.delegate,
+          GlobalMaterialLocalizations.delegate,
+          GlobalWidgetsLocalizations.delegate,
+          GlobalCupertinoLocalizations.delegate,
+        ],
+        home: MobileServerScreen(
+          prefsController: prefs,
+          controller: controller,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Start server -> enters Standby immediately
+    await tester.tap(find.byKey(const Key('mobile_server_toggle_btn')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('mobile_standby_status_text')), findsOneWidget);
+    expect(find.text('Standby · Camera & mic paused'), findsOneWidget);
+
+    // Client connects -> switches to live state
+    backend.emitTelemetry(connected: true, activeClients: 1);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('mobile_standby_status_text')), findsNothing);
+    expect(find.text('Streaming live'), findsOneWidget);
+
+    // Open Config sheet -> expand Advanced -> find standby toggle
+    await tester.tap(find.byKey(const Key('mobile_advanced_config_row')));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('mobile_advanced_accordion')),
+      200,
+      scrollable: find
+          .descendant(
+            of: find.byType(ListView),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
+    await tester.drag(find.byType(ListView), const Offset(0, -180));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(
+      find.byKey(const Key('mobile_advanced_accordion')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('mobile_advanced_accordion')));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('mobile_standby_when_idle_switch')),
+      300,
+      scrollable: find
+          .descendant(
+            of: find.byType(ListView),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
+    expect(
+      find.byKey(const Key('mobile_standby_when_idle_switch')),
+      findsOneWidget,
+    );
+  });
 }

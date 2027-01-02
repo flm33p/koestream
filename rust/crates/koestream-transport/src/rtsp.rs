@@ -1,5 +1,6 @@
 use std::collections::{HashMap, VecDeque};
 use std::net::SocketAddr;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -20,7 +21,7 @@ use rustls::pki_types::ServerName;
 use sha2::{Digest, Sha256};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream, UdpSocket};
-use tokio::sync::{mpsc, oneshot, Mutex, RwLock};
+use tokio::sync::{mpsc, oneshot, Mutex, Notify, RwLock};
 use tokio::task::JoinHandle;
 use tokio_rustls::{TlsAcceptor, TlsConnector};
 use tracing::{debug, warn};
@@ -571,6 +572,7 @@ enum OutboundMediaPacket {
 }
 
 struct ServerClientEntry {
+    id: u64,
     tx: mpsc::Sender<OutboundMediaPacket>,
     udp_cipher: Option<Arc<Mutex<MediaCipher>>>,
     is_udp: bool,
@@ -580,6 +582,8 @@ struct RtspServerState {
     config: TransportConfig,
     sessions: Arc<SessionRegistry>,
     clients: RwLock<Vec<ServerClientEntry>>,
+    next_client_id: AtomicU64,
+    shutdown_notify: Notify,
     stats: Mutex<TransportStats>,
     nonce: String,
     video_seq: Mutex<u16>,
@@ -685,6 +689,8 @@ impl MediaTransport for RtspTransport {
             config: self.config.clone(),
             sessions: self.sessions.clone(),
             clients: RwLock::new(Vec::new()),
+            next_client_id: AtomicU64::new(1),
+            shutdown_notify: Notify::new(),
             stats: Mutex::new(TransportStats {
                 active_uri: self.active_uri.clone(),
                 cipher_suite,
@@ -1185,6 +1191,17 @@ impl MediaTransport for RtspTransport {
     }
 
     fn stats(&self) -> TransportStats {
+        if let Some(state) = &self.server_state {
+            let mut st = state
+                .stats
+                .try_lock()
+                .map(|s| s.clone())
+                .unwrap_or_else(|_| self.stats.try_lock().map(|s| s.clone()).unwrap_or_default());
+            if let Ok(clients) = state.clients.try_read() {
+                st.active_clients = clients.len();
+            }
+            return st;
+        }
         self.stats.try_lock().map(|s| s.clone()).unwrap_or_default()
     }
 
@@ -1193,6 +1210,11 @@ impl MediaTransport for RtspTransport {
     }
 
     async fn shutdown(&mut self) -> Result<(), TransportError> {
+        if let Some(state) = self.server_state.take() {
+            state.shutdown_notify.notify_waiters();
+            state.clients.write().await.clear();
+            state.stats.lock().await.active_clients = 0;
+        }
         if let Some(tx) = self.server_shutdown_tx.take() {
             let _ = tx.send(());
         }
@@ -1317,6 +1339,85 @@ async fn handle_incoming_rtp(
     }
 }
 
+fn drain_rtsp_inbound_playing(buf: &mut Vec<u8>) -> Result<Vec<RtspRequest>, TransportError> {
+    let mut requests = Vec::new();
+    while !buf.is_empty() {
+        // Interleaved binary frame (e.g. RTCP Receiver Report on TCP interleaved):
+        // '$' (0x24) | channel (1B) | length (2B BE) | payload
+        if buf[0] == b'$' {
+            if buf.len() < 4 {
+                break;
+            }
+            let len = u16::from_be_bytes([buf[2], buf[3]]) as usize;
+            let total = 4 + len;
+            if buf.len() < total {
+                break;
+            }
+            buf.drain(..total);
+            continue;
+        }
+
+        let Some(header_end) = buf.windows(4).position(|w| w == b"\r\n\r\n") else {
+            if buf.len() >= MAX_RTSP_HEADERS {
+                return Err(TransportError::Protocol("RTSP headers too large".into()));
+            }
+            break;
+        };
+
+        let text = std::str::from_utf8(&buf[..header_end])
+            .map_err(|_| TransportError::Protocol("invalid UTF-8 in RTSP request".into()))?;
+        let mut lines = text.split("\r\n");
+        let req_line = lines
+            .next()
+            .ok_or_else(|| TransportError::Protocol("empty RTSP request line".into()))?;
+        let mut parts = req_line.split_whitespace();
+        let method = parts
+            .next()
+            .ok_or_else(|| TransportError::Protocol("missing RTSP method".into()))?
+            .to_string();
+        let uri = parts
+            .next()
+            .ok_or_else(|| TransportError::Protocol("missing RTSP URI".into()))?
+            .to_string();
+        let version = parts
+            .next()
+            .ok_or_else(|| TransportError::Protocol("missing RTSP version".into()))?
+            .to_string();
+
+        let mut headers = HashMap::new();
+        for line in lines {
+            if let Some((k, v)) = line.split_once(':') {
+                headers.insert(k.trim().to_ascii_lowercase(), v.trim().to_string());
+            }
+        }
+
+        let content_length = headers
+            .get("content-length")
+            .and_then(|v| v.parse::<usize>().ok())
+            .unwrap_or(0);
+        if content_length > MAX_RTSP_BODY {
+            return Err(TransportError::Protocol("RTSP body too large".into()));
+        }
+
+        let body_start = header_end + 4;
+        let total = body_start + content_length;
+        if buf.len() < total {
+            break;
+        }
+        let body = buf[body_start..total].to_vec();
+        buf.drain(..total);
+
+        requests.push(RtspRequest {
+            method,
+            uri,
+            version,
+            headers,
+            body,
+        });
+    }
+    Ok(requests)
+}
+
 async fn handle_rtsp_server_conn(
     tcp: TcpStream,
     peer_addr: SocketAddr,
@@ -1353,15 +1454,20 @@ async fn handle_rtsp_server_conn(
     let mut tcp_fifo: VecDeque<(Instant, Vec<u8>)> = VecDeque::new();
     let mut hol_blocked_until = Instant::now();
     let mut playing = false;
+    let mut registered_client_id: Option<u64> = None;
+    let mut inbound_buf: Vec<u8> = Vec::with_capacity(2048);
+    let mut read_tmp = [0u8; 2048];
 
     loop {
         if playing {
             // Flush any FIFO TCP frames whose propagation/HoL stall deadline has elapsed.
+            let mut flush_failed = false;
             while let Some((deliver_at, _)) = tcp_fifo.front() {
                 if *deliver_at <= Instant::now() {
                     if let Some((_, frame)) = tcp_fifo.pop_front() {
                         if stream.write_all(&frame).await.is_err() {
-                            return Ok(());
+                            flush_failed = true;
+                            break;
                         }
                         let _ = stream.flush().await;
                     }
@@ -1369,12 +1475,18 @@ async fn handle_rtsp_server_conn(
                     break;
                 }
             }
+            if flush_failed {
+                break;
+            }
 
             let next_tcp_wait = tcp_fifo
                 .front()
                 .map(|(deliver_at, _)| deliver_at.saturating_duration_since(Instant::now()));
 
             tokio::select! {
+                _ = state.shutdown_notify.notified() => {
+                    break;
+                }
                 _ = async {
                     match next_tcp_wait {
                         Some(wait) => precise_sleep(wait).await,
@@ -1449,22 +1561,87 @@ async fn handle_rtsp_server_conn(
                         }
                     }
                 }
-                req_res = read_rtsp_request(&mut *stream) => {
-                    match req_res {
-                        Ok(Some(req)) if req.method == "TEARDOWN" => {
-                            let cseq = req.header("cseq").unwrap_or("0");
-                            let _ = write_rtsp_response(&mut *stream, &req.version, 200, "OK", cseq, &[("Session", &session_id)], &[]).await;
-                            break;
+                read_res = stream.read(&mut read_tmp) => {
+                    match read_res {
+                        Ok(0) | Err(_) => break,
+                        Ok(n) => {
+                            inbound_buf.extend_from_slice(&read_tmp[..n]);
+                            match drain_rtsp_inbound_playing(&mut inbound_buf) {
+                                Ok(reqs) => {
+                                    let mut teardown = false;
+                                    for req in reqs {
+                                        let cseq = req.header("cseq").unwrap_or("0");
+                                        let resp_ver = if req.version == "RTSP/2.0" {
+                                            "RTSP/2.0"
+                                        } else {
+                                            "RTSP/1.0"
+                                        };
+                                        match req.method.as_str() {
+                                            "TEARDOWN" => {
+                                                let _ = write_rtsp_response(
+                                                    &mut *stream,
+                                                    resp_ver,
+                                                    200,
+                                                    "OK",
+                                                    cseq,
+                                                    &[("Session", &session_id)],
+                                                    &[],
+                                                )
+                                                .await;
+                                                teardown = true;
+                                                break;
+                                            }
+                                            "GET_PARAMETER" => {
+                                                let _ = write_rtsp_response(
+                                                    &mut *stream,
+                                                    resp_ver,
+                                                    200,
+                                                    "OK",
+                                                    cseq,
+                                                    &[("Session", &session_id)],
+                                                    &[],
+                                                )
+                                                .await;
+                                            }
+                                            "OPTIONS" => {
+                                                let _ = write_rtsp_response(
+                                                    &mut *stream,
+                                                    resp_ver,
+                                                    200,
+                                                    "OK",
+                                                    cseq,
+                                                    &[
+                                                        (
+                                                            "Public",
+                                                            "OPTIONS, DESCRIBE, SETUP, PLAY, GET_PARAMETER, TEARDOWN",
+                                                        ),
+                                                        ("Session", &session_id),
+                                                    ],
+                                                    &[],
+                                                )
+                                                .await;
+                                            }
+                                            _ => {}
+                                        }
+                                    }
+                                    if teardown {
+                                        break;
+                                    }
+                                }
+                                Err(_) => break,
+                            }
                         }
-                        Ok(Some(_)) => {}
-                        Ok(None) | Err(_) => break,
                     }
                 }
             }
             continue;
         }
 
-        let Some(req) = read_rtsp_request(&mut *stream).await? else {
+        let req_opt = tokio::select! {
+            _ = state.shutdown_notify.notified() => break,
+            res = read_rtsp_request(&mut *stream) => res?,
+        };
+        let Some(req) = req_opt else {
             break;
         };
         let cseq = req.header("cseq").unwrap_or("0").to_string();
@@ -1534,7 +1711,22 @@ async fn handle_rtsp_server_conn(
                     200,
                     "OK",
                     &cseq,
-                    &[("Public", "OPTIONS, DESCRIBE, SETUP, PLAY, TEARDOWN")],
+                    &[(
+                        "Public",
+                        "OPTIONS, DESCRIBE, SETUP, PLAY, GET_PARAMETER, TEARDOWN",
+                    )],
+                    &[],
+                )
+                .await?;
+            }
+            "GET_PARAMETER" => {
+                write_rtsp_response(
+                    &mut *stream,
+                    resp_ver,
+                    200,
+                    "OK",
+                    &cseq,
+                    &[("Session", &session_id)],
                     &[],
                 )
                 .await?;
@@ -1619,11 +1811,20 @@ async fn handle_rtsp_server_conn(
                 } else {
                     None
                 };
-                state.clients.write().await.push(ServerClientEntry {
-                    tx: media_tx.clone(),
-                    udp_cipher,
-                    is_udp,
-                });
+                let cid = state.next_client_id.fetch_add(1, Ordering::Relaxed);
+                {
+                    let mut clients = state.clients.write().await;
+                    clients.push(ServerClientEntry {
+                        id: cid,
+                        tx: media_tx.clone(),
+                        udp_cipher,
+                        is_udp,
+                    });
+                    let active = clients.len();
+                    drop(clients);
+                    state.stats.lock().await.active_clients = active;
+                }
+                registered_client_id = Some(cid);
                 playing = true;
                 write_rtsp_response(
                     &mut *stream,
@@ -1662,6 +1863,14 @@ async fn handle_rtsp_server_conn(
                 .await?;
             }
         }
+    }
+
+    if let Some(cid) = registered_client_id {
+        let mut clients = state.clients.write().await;
+        clients.retain(|c| c.id != cid);
+        let active = clients.len();
+        drop(clients);
+        state.stats.lock().await.active_clients = active;
     }
 
     Ok(())

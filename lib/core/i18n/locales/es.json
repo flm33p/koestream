@@ -404,5 +404,10 @@
   "audio_mute_btn": "Silenciar",
   "audio_unmute_btn": "Activar",
   "settings_vmic_chip_ready": "Micro virtual: {name}",
-  "settings_vmic_chip_missing": "Micro virtual: Sin configurar"
+  "settings_vmic_chip_missing": "Micro virtual: Sin configurar",
+  "mobile_standby_status": "En espera · Cámara y micro en pausa",
+  "mobile_standby_dial_sub": "Esperando PC · Sin consumo de cámara",
+  "mobile_streaming_live": "Transmitiendo en directo",
+  "mobile_standby_toggle_title": "Modo espera (pausar cámara y micro)",
+  "mobile_standby_toggle_desc": "Mantiene el servidor abierto y activa la cámara y el micro automáticamente al conectar un PC."
 }
